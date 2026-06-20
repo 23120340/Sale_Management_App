@@ -1,0 +1,57 @@
+import { ipcMain } from 'electron'
+import { rawDb } from '../db'
+
+export function registerVariants(): void {
+  // Danh sách biến thể để chọn nhanh; lọc theo công ty (supplierId) và/hoặc từ khóa.
+  ipcMain.handle('variants:pickList', (_e, opts) => {
+    const o = (opts ?? {}) as { keyword?: string; supplierId?: number | null; group?: string | null }
+    const where: string[] = []
+    const params: unknown[] = []
+    if (o.supplierId) {
+      where.push('p.supplier_id = ?')
+      params.push(o.supplierId)
+    }
+    if (o.group) {
+      where.push('c.group_name = ?')
+      params.push(o.group)
+    }
+    if (o.keyword && String(o.keyword).trim()) {
+      const kw = `%${String(o.keyword).trim()}%`
+      where.push('(p.name LIKE ? OR p.sku LIKE ? OR v.sku LIKE ? OR b.name LIKE ?)')
+      params.push(kw, kw, kw, kw)
+    }
+    const sql = `
+      SELECT v.id AS variantId, p.id AS productId, p.name AS name,
+             COALESCE(v.sku, p.sku) AS sku, v.color, v.size,
+             b.name AS brandName, c.name AS categoryName, s.name AS supplierName,
+             p.cost_price AS costPrice, p.sale_price AS salePrice,
+             COALESCE(i.quantity, 0) AS stock
+      FROM variants v
+      JOIN products p ON p.id = v.product_id
+      LEFT JOIN brands b ON b.id = p.brand_id
+      LEFT JOIN categories c ON c.id = p.category_id
+      LEFT JOIN suppliers s ON s.id = p.supplier_id
+      LEFT JOIN inventory i ON i.variant_id = v.id
+      ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+      ORDER BY p.id DESC
+      LIMIT 200`
+    return rawDb().prepare(sql).all(...params)
+  })
+
+  // Danh sách công ty (nhà cung cấp) đang có sản phẩm — cho bộ lọc chọn theo công ty.
+  ipcMain.handle('companies:withProducts', () =>
+    rawDb()
+      .prepare(
+        `SELECT s.id, s.name, s.is_official AS isOfficial,
+                COUNT(DISTINCT p.id) AS products,
+                COALESCE(SUM(i.quantity),0) AS stock
+         FROM suppliers s
+         JOIN products p ON p.supplier_id = s.id
+         LEFT JOIN variants v ON v.product_id = p.id
+         LEFT JOIN inventory i ON i.variant_id = v.id
+         GROUP BY s.id
+         ORDER BY s.is_official DESC, stock DESC`
+      )
+      .all()
+  )
+}

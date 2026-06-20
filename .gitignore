@@ -1,0 +1,28 @@
+# Dữ liệu khách hàng (PII) — KHÔNG đẩy lên GitHub
+docs/
+
+# Dependencies
+node_modules/
+
+# Build output
+out/
+dist/
+build/
+
+# Local database & data files
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.local
+.tmp/
+.vscode/
+.idea/

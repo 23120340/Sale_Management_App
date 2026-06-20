@@ -1,0 +1,76 @@
+import { contextBridge, ipcRenderer } from 'electron'
+
+const api = {
+  suppliers: {
+    list: () => ipcRenderer.invoke('suppliers:list'),
+    create: (d: unknown) => ipcRenderer.invoke('suppliers:create', d),
+    update: (id: number, d: unknown) => ipcRenderer.invoke('suppliers:update', id, d),
+    remove: (id: number) => ipcRenderer.invoke('suppliers:delete', id)
+  },
+  brands: {
+    list: () => ipcRenderer.invoke('brands:list'),
+    create: (d: unknown) => ipcRenderer.invoke('brands:create', d),
+    update: (id: number, d: unknown) => ipcRenderer.invoke('brands:update', id, d),
+    remove: (id: number) => ipcRenderer.invoke('brands:delete', id)
+  },
+  categories: {
+    list: () => ipcRenderer.invoke('categories:list'),
+    create: (d: unknown) => ipcRenderer.invoke('categories:create', d),
+    update: (id: number, d: unknown) => ipcRenderer.invoke('categories:update', id, d),
+    remove: (id: number) => ipcRenderer.invoke('categories:delete', id)
+  },
+  products: {
+    list: () => ipcRenderer.invoke('products:list'),
+    create: (d: unknown) => ipcRenderer.invoke('products:create', d),
+    update: (id: number, d: unknown) => ipcRenderer.invoke('products:update', id, d),
+    remove: (id: number) => ipcRenderer.invoke('products:delete', id)
+  },
+  variants: {
+    pickList: (opts?: unknown) => ipcRenderer.invoke('variants:pickList', opts),
+    companies: () => ipcRenderer.invoke('companies:withProducts')
+  },
+  stockIn: {
+    list: () => ipcRenderer.invoke('stockin:list'),
+    create: (d: unknown) => ipcRenderer.invoke('stockin:create', d)
+  },
+  sales: {
+    list: (opts?: unknown) => ipcRenderer.invoke('sales:list', opts),
+    get: (id: number) => ipcRenderer.invoke('sales:get', id),
+    create: (d: unknown) => ipcRenderer.invoke('sales:create', d),
+    setDelivered: (id: number, delivered: boolean) => ipcRenderer.invoke('sales:setDelivered', id, delivered),
+    undelivered: () => ipcRenderer.invoke('sales:undelivered')
+  },
+  reports: {
+    summary: (opts?: unknown) => ipcRenderer.invoke('reports:summary', opts)
+  },
+  settings: {
+    all: () => ipcRenderer.invoke('settings:all'),
+    set: (key: string, value: string) => ipcRenderer.invoke('settings:set', key, value)
+  },
+  customers: {
+    list: (keyword?: string) => ipcRenderer.invoke('customers:list', keyword),
+    create: (d: unknown) => ipcRenderer.invoke('customers:create', d),
+    update: (id: number, d: unknown) => ipcRenderer.invoke('customers:update', id, d),
+    remove: (id: number) => ipcRenderer.invoke('customers:delete', id),
+    prescriptions: (customerId: number) =>
+      ipcRenderer.invoke('prescriptions:byCustomer', customerId)
+  },
+  dashboard: {
+    stats: (opts?: unknown) => ipcRenderer.invoke('dashboard:stats', opts)
+  },
+  importer: {
+    openFile: () => ipcRenderer.invoke('import:openFile'),
+    run: (args: unknown) => ipcRenderer.invoke('import:run', args)
+  },
+  system: {
+    version: () => ipcRenderer.invoke('system:version'),
+    userDataPath: () => ipcRenderer.invoke('system:userDataPath'),
+    openUserData: () => ipcRenderer.invoke('system:openUserData'),
+    search: (keyword: string) => ipcRenderer.invoke('search:global', keyword),
+    notifications: () => ipcRenderer.invoke('notifications:recent')
+  }
+}
+
+contextBridge.exposeInMainWorld('api', api)
+
+export type Api = typeof api

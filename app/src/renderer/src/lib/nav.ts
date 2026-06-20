@@ -1,0 +1,29 @@
+import {
+  LayoutDashboard,
+  ShoppingCart,
+  Boxes,
+  PackagePlus,
+  Users,
+  Truck,
+  BarChart3,
+  Settings,
+  type LucideIcon
+} from 'lucide-react'
+
+export interface NavItem {
+  path: string
+  label: string
+  icon: LucideIcon
+  desc: string
+}
+
+export const NAV_ITEMS: NavItem[] = [
+  { path: '/', label: 'Tổng quan', icon: LayoutDashboard, desc: 'Số liệu kinh doanh tức thời' },
+  { path: '/sales', label: 'Bán hàng', icon: ShoppingCart, desc: 'Tạo đơn, gọng + tròng + số độ' },
+  { path: '/products', label: 'Sản phẩm & Tồn kho', icon: Boxes, desc: 'Danh mục hàng hóa và tồn kho' },
+  { path: '/stock-in', label: 'Nhập kho', icon: PackagePlus, desc: 'Phiếu nhập theo nhà cung cấp' },
+  { path: '/customers', label: 'Khách hàng', icon: Users, desc: 'Hồ sơ khách & đơn kính' },
+  { path: '/suppliers', label: 'Nhà cung cấp', icon: Truck, desc: 'Nhà cung cấp & thương hiệu' },
+  { path: '/reports', label: 'Báo cáo', icon: BarChart3, desc: 'Doanh thu, lợi nhuận, bán chạy' },
+  { path: '/settings', label: 'Cài đặt', icon: Settings, desc: 'Hệ thống, sao lưu, người dùng' }
+]

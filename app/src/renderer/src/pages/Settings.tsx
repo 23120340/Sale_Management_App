@@ -1,0 +1,129 @@
+import { useEffect, useState } from 'react'
+import { FolderOpen, Database, ShieldCheck, Info, SlidersHorizontal, Save, Store } from 'lucide-react'
+import ImportPanel from '../components/ImportPanel'
+import { useToast } from '../components/Toast'
+
+export default function Settings(): JSX.Element {
+  const toast = useToast()
+  const [version, setVersion] = useState('')
+  const [dataPath, setDataPath] = useState('')
+  const [settings, setSettings] = useState<Record<string, string>>({})
+  const [savingSettings, setSavingSettings] = useState(false)
+
+  useEffect(() => {
+    window.api.system.version().then(setVersion).catch(console.error)
+    window.api.system.userDataPath().then(setDataPath).catch(console.error)
+    window.api.settings.all().then(setSettings).catch(console.error)
+  }, [])
+
+  function setVal(key: string, value: string): void {
+    setSettings((s) => ({ ...s, [key]: value }))
+  }
+
+  async function saveSettings(): Promise<void> {
+    setSavingSettings(true)
+    try {
+      await Promise.all(
+        ['lowStockThreshold', 'reorderPoint', 'shopName', 'shopPhone', 'shopAddress'].map((k) =>
+          window.api.settings.set(k, settings[k] ?? '')
+        )
+      )
+      toast.success('Đã lưu cài đặt')
+    } finally {
+      setSavingSettings(false)
+    }
+  }
+
+  return (
+    <div className="grid max-w-4xl gap-5">
+      <div className="glass-card animate-fade-up p-5">
+        <div className="mb-4 flex items-center gap-2 text-slate-200">
+          <SlidersHorizontal className="h-5 w-5 text-brand-300" />
+          <h2 className="text-2xl text-white">Tham số kho & cửa hàng</h2>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="label">Mốc “sắp hết hàng” (tồn ≤)</label>
+            <input
+              className="input"
+              type="number"
+              min={0}
+              value={settings.lowStockThreshold ?? ''}
+              onChange={(e) => setVal('lowStockThreshold', e.target.value)}
+            />
+            <p className="mt-1 text-xs text-slate-500">Sản phẩm có tồn ≤ giá trị này sẽ vào danh sách sắp hết hàng.</p>
+          </div>
+          <div>
+            <label className="label">Mốc tồn kho tối thiểu (gợi ý nhập)</label>
+            <input
+              className="input"
+              type="number"
+              min={0}
+              value={settings.reorderPoint ?? ''}
+              onChange={(e) => setVal('reorderPoint', e.target.value)}
+            />
+            <p className="mt-1 text-xs text-slate-500">Dùng để cảnh báo cần nhập thêm hàng.</p>
+          </div>
+        </div>
+        <div className="mt-4 flex items-center gap-2 text-slate-200">
+          <Store className="h-4 w-4 text-accent-400" />
+          <h3 className="font-sans text-base font-semibold">Thông tin in hóa đơn</h3>
+        </div>
+        <div className="mt-2 grid gap-4 sm:grid-cols-3">
+          <input className="input" placeholder="Tên cửa hàng" value={settings.shopName ?? ''} onChange={(e) => setVal('shopName', e.target.value)} />
+          <input className="input" placeholder="Điện thoại" value={settings.shopPhone ?? ''} onChange={(e) => setVal('shopPhone', e.target.value)} />
+          <input className="input" placeholder="Địa chỉ" value={settings.shopAddress ?? ''} onChange={(e) => setVal('shopAddress', e.target.value)} />
+        </div>
+        <button className="btn-primary mt-4" onClick={saveSettings} disabled={savingSettings}>
+          <Save className="h-4 w-4" /> {savingSettings ? 'Đang lưu...' : 'Lưu cài đặt'}
+        </button>
+      </div>
+
+      <ImportPanel />
+
+      <div className="glass-card animate-fade-up p-5">
+        <div className="mb-4 flex items-center gap-2 text-slate-200">
+          <Database className="h-5 w-5 text-brand-300" />
+          <h2 className="text-2xl text-white">Dữ liệu & Sao lưu</h2>
+        </div>
+        <p className="text-sm text-slate-400">
+          Toàn bộ dữ liệu được lưu trong một tệp <span className="text-slate-200">salemanagement.db</span> (SQLite) trên máy
+          này. Bạn có thể sao chép tệp này để sao lưu.
+        </p>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <code className="flex-1 truncate rounded-lg bg-ink-900/60 px-3 py-2 text-xs text-slate-300">
+            {dataPath || 'Đang tải...'}
+          </code>
+          <button className="btn-ghost" onClick={() => window.api.system.openUserData()}>
+            <FolderOpen className="h-4 w-4" /> Mở thư mục dữ liệu
+          </button>
+        </div>
+      </div>
+
+      <div className="grid gap-5 sm:grid-cols-2">
+        <div className="glass-card animate-fade-up p-5" style={{ animationDelay: '80ms' }}>
+          <div className="mb-3 flex items-center gap-2 text-slate-200">
+            <ShieldCheck className="h-5 w-5 text-accent-400" />
+            <h3 className="text-lg">Người dùng & phân quyền</h3>
+          </div>
+          <p className="text-sm text-slate-400">
+            Tài khoản mặc định: <span className="text-slate-200">admin / admin</span>. Quản lý người dùng và phân quyền
+            (Chủ / Quản lý / Nhân viên) sẽ bổ sung ở giai đoạn sau.
+          </p>
+        </div>
+
+        <div className="glass-card animate-fade-up p-5" style={{ animationDelay: '140ms' }}>
+          <div className="mb-3 flex items-center gap-2 text-slate-200">
+            <Info className="h-5 w-5 text-brand-300" />
+            <h3 className="text-lg">Thông tin</h3>
+          </div>
+          <ul className="space-y-1.5 text-sm text-slate-300">
+            <li>Phiên bản: {version || '—'}</li>
+            <li>Nền tảng: Electron + React + SQLite</li>
+            <li>Chế độ: Cài đặt trên máy (offline)</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  )
+}
