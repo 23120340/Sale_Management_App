@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { FolderOpen, Database, ShieldCheck, Info, SlidersHorizontal, Save, Store } from 'lucide-react'
+import { FolderOpen, Database, ShieldCheck, Info, SlidersHorizontal, Save, Store, AlertTriangle, Trash2 } from 'lucide-react'
 import ImportPanel from '../components/ImportPanel'
 import { useToast } from '../components/Toast'
 
@@ -9,6 +9,20 @@ export default function Settings(): JSX.Element {
   const [dataPath, setDataPath] = useState('')
   const [settings, setSettings] = useState<Record<string, string>>({})
   const [savingSettings, setSavingSettings] = useState(false)
+  const [confirmReset, setConfirmReset] = useState(false)
+  const [resetting, setResetting] = useState(false)
+
+  async function resetData(): Promise<void> {
+    setResetting(true)
+    try {
+      await window.api.system.resetData()
+      toast.success('Đã xóa toàn bộ dữ liệu', 'Hãy nhập dữ liệu mới trong mục Nhập dữ liệu')
+      setConfirmReset(false)
+      setTimeout(() => window.location.reload(), 800)
+    } finally {
+      setResetting(false)
+    }
+  }
 
   useEffect(() => {
     window.api.system.version().then(setVersion).catch(console.error)
@@ -80,6 +94,39 @@ export default function Settings(): JSX.Element {
       </div>
 
       <ImportPanel />
+
+      <div className="glass-card animate-fade-up border border-rose-500/20 p-5">
+        <div className="mb-3 flex items-center gap-2 text-rose-200">
+          <AlertTriangle className="h-5 w-5 text-rose-400" />
+          <h2 className="text-2xl text-white">Reset dữ liệu</h2>
+        </div>
+        <p className="text-sm text-slate-400">
+          Xóa toàn bộ sản phẩm, tồn kho, hóa đơn, khách hàng, công ty… để nhập lại dữ liệu mới từ đầu. Cài đặt cửa hàng được
+          giữ lại. <span className="text-rose-300">Thao tác này không thể hoàn tác</span> — nên sao lưu tệp dữ liệu trước.
+        </p>
+        {!confirmReset ? (
+          <button
+            className="mt-4 inline-flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-sm font-medium text-rose-200 hover:bg-rose-500/20"
+            onClick={() => setConfirmReset(true)}
+          >
+            <Trash2 className="h-4 w-4" /> Reset toàn bộ dữ liệu
+          </button>
+        ) : (
+          <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3">
+            <span className="text-sm text-rose-100">Bạn chắc chắn muốn xóa hết dữ liệu?</span>
+            <button
+              className="inline-flex items-center gap-2 rounded-lg bg-rose-500/80 px-3 py-1.5 text-sm font-semibold text-white hover:bg-rose-500 disabled:opacity-60"
+              onClick={resetData}
+              disabled={resetting}
+            >
+              <Trash2 className="h-4 w-4" /> {resetting ? 'Đang xóa...' : 'Xác nhận xóa hết'}
+            </button>
+            <button className="btn-ghost" onClick={() => setConfirmReset(false)} disabled={resetting}>
+              Hủy
+            </button>
+          </div>
+        )}
+      </div>
 
       <div className="glass-card animate-fade-up p-5">
         <div className="mb-4 flex items-center gap-2 text-slate-200">

@@ -10,6 +10,7 @@ import { registerDashboard } from './dashboard'
 import { registerReports } from './reports'
 import { registerImport } from './import'
 import { registerSettings } from './settings'
+import { registerLens } from './lens'
 import { registerSystem } from './system'
 
 export function registerIpc(): void {
@@ -25,5 +26,6 @@ export function registerIpc(): void {
   registerReports()
   registerImport()
   registerSettings()
+  registerLens()
   registerSystem()
 }

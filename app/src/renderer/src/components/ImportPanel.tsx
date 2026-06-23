@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { FileSpreadsheet, Upload, CheckCircle2, AlertTriangle, Boxes, Users } from 'lucide-react'
+import { FileSpreadsheet, Upload, CheckCircle2, AlertTriangle, Boxes, Users, Eye } from 'lucide-react'
 
-type Mode = 'inventory' | 'customers'
+type Mode = 'inventory' | 'trong' | 'customers'
 
 interface SheetResult {
   sheet: string
@@ -35,8 +35,8 @@ export default function ImportPanel(): JSX.Element {
       const sheet1 = res.sheets.find((s) => s.name.toLowerCase().includes('sheet1')) ?? res.sheets[0]
       setSheet(sheet1?.name ?? '')
       // đoán loại theo tên sheet
-      const hasInventory = res.sheets.some((s) => s.name.toLowerCase().includes('gọng') || s.name.toLowerCase().includes('gong'))
-      setMode(hasInventory ? 'inventory' : 'customers')
+      const has = (kw: string): boolean => res.sheets.some((s) => s.name.toLowerCase().includes(kw))
+      setMode(has('tròng') ? 'trong' : has('gọng') || has('gong') ? 'inventory' : 'customers')
     }
   }
 
@@ -80,7 +80,7 @@ export default function ImportPanel(): JSX.Element {
             Đã chọn: <span className="font-medium text-white">{fileName}</span>
           </p>
 
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid gap-2 sm:grid-cols-3">
             <button
               onClick={() => setMode('inventory')}
               className={`flex items-start gap-3 rounded-xl border p-3 text-left transition ${
@@ -89,8 +89,20 @@ export default function ImportPanel(): JSX.Element {
             >
               <Boxes className="mt-0.5 h-5 w-5 text-brand-300" />
               <span>
-                <span className="block text-sm font-semibold text-white">Kho gọng / tròng (tự động)</span>
-                <span className="block text-xs text-slate-400">File “Nhập kho gọng…”. Tự nhận tồn theo công ty + doanh thu xuất gọng.</span>
+                <span className="block text-sm font-semibold text-white">Kho gọng (tự động)</span>
+                <span className="block text-xs text-slate-400">File “Nhập kho gọng…”. Tồn theo công ty + xuất gọng. Hàng tồn nằm trong “Công ty khác”.</span>
+              </span>
+            </button>
+            <button
+              onClick={() => setMode('trong')}
+              className={`flex items-start gap-3 rounded-xl border p-3 text-left transition ${
+                mode === 'trong' ? 'border-brand-400/50 bg-brand-500/15' : 'border-white/10 bg-white/5 hover:bg-white/10'
+              }`}
+            >
+              <Eye className="mt-0.5 h-5 w-5 text-accent-400" />
+              <span>
+                <span className="block text-sm font-semibold text-white">Kho tròng (nhập/xuất)</span>
+                <span className="block text-xs text-slate-400">File “Nhập xuất tròng…”. Tồn từng loại tròng + doanh thu xuất tròng.</span>
               </span>
             </button>
             <button

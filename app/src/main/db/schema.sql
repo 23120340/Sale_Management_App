@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS products (
   supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL,
   material    TEXT,
   gender      TEXT,
+  lens_type   TEXT,
   cost_price  REAL NOT NULL DEFAULT 0,
   sale_price  REAL NOT NULL DEFAULT 0,
   image       TEXT,
@@ -140,6 +141,10 @@ CREATE TABLE IF NOT EXISTS invoice_items (
   quantity        INTEGER NOT NULL DEFAULT 1,
   unit_price      REAL NOT NULL DEFAULT 0,
   amount          REAL NOT NULL DEFAULT 0,
+  sph             TEXT,
+  cyl             TEXT,
+  add_power       TEXT,
+  eye             TEXT,
   prescription_id INTEGER REFERENCES prescriptions(id) ON DELETE SET NULL
 );
 
@@ -166,6 +171,21 @@ CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,
   value TEXT
 );
+
+-- Tồn tròng theo số độ.
+--  • Đơn tròng: sph = Cận, cyl = Loạn (add_power='', eye='').
+--  • Đa tròng / hai tròng: sph = Cận, add_power = ADD, eye = 'L'|'R' (cyl='').
+CREATE TABLE IF NOT EXISTS lens_stock (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  sph        TEXT NOT NULL,
+  cyl        TEXT NOT NULL DEFAULT '',
+  add_power  TEXT NOT NULL DEFAULT '',
+  eye        TEXT NOT NULL DEFAULT '',
+  quantity   INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_lens_stock_key ON lens_stock(product_id, sph, cyl, add_power, eye);
+CREATE INDEX IF NOT EXISTS idx_lens_stock_product ON lens_stock(product_id);
 
 CREATE INDEX IF NOT EXISTS idx_products_brand     ON products(brand_id);
 CREATE INDEX IF NOT EXISTS idx_products_category  ON products(category_id);

@@ -5,7 +5,7 @@ export function registerProducts(): void {
   ipcMain.handle('products:list', () =>
     rawDb()
       .prepare(
-        `SELECT p.id, p.sku, p.name, p.material, p.gender,
+        `SELECT p.id, p.sku, p.name, p.material, p.gender, p.lens_type AS lensType,
                 p.cost_price AS costPrice, p.sale_price AS salePrice, p.status,
                 p.brand_id AS brandId, p.category_id AS categoryId, p.supplier_id AS supplierId,
                 b.name AS brandName, c.name AS categoryName, c.group_name AS categoryGroup, s.name AS supplierName,
@@ -30,9 +30,9 @@ export function registerProducts(): void {
       const r = db
         .prepare(
           `INSERT INTO products
-             (sku, name, brand_id, category_id, supplier_id, material, gender, cost_price, sale_price, description)
+             (sku, name, brand_id, category_id, supplier_id, material, gender, lens_type, cost_price, sale_price, description)
            VALUES
-             (@sku, @name, @brandId, @categoryId, @supplierId, @material, @gender, @costPrice, @salePrice, @description)`
+             (@sku, @name, @brandId, @categoryId, @supplierId, @material, @gender, @lensType, @costPrice, @salePrice, @description)`
         )
         .run({
           sku: p.sku ?? null,
@@ -42,6 +42,7 @@ export function registerProducts(): void {
           supplierId: p.supplierId ?? null,
           material: p.material ?? null,
           gender: p.gender ?? null,
+          lensType: p.lensType ?? null,
           costPrice: p.costPrice ?? 0,
           salePrice: p.salePrice ?? 0,
           description: p.description ?? null

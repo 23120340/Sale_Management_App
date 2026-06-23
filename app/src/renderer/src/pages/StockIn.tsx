@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Trash2, Save, PackagePlus, Pencil, RotateCcw, PlusCircle } from 'lucide-react'
 import DataTable, { type Column } from '../components/DataTable'
 import VariantPicker from '../components/VariantPicker'
-import Modal from '../components/Modal'
+import LensStockModal from '../components/LensStockModal'
 import { useToast } from '../components/Toast'
 import { formatVND, formatNumber, formatDate } from '../lib/format'
 
@@ -25,8 +25,9 @@ type NewForm = {
   cost: string
   sale: string
   quantity: string
+  lensType: 'single' | 'multi'
 }
-const NEW_EMPTY: NewForm = { name: '', sku: '', brandId: '', categoryId: '', gender: '', cost: '', sale: '', quantity: '1' }
+const NEW_EMPTY: NewForm = { name: '', sku: '', brandId: '', categoryId: '', gender: '', cost: '', sale: '', quantity: '1', lensType: 'single' }
 
 const today = (): string => new Date().toISOString().slice(0, 10)
 
@@ -43,10 +44,13 @@ export default function StockIn(): JSX.Element {
   const [note, setNote] = useState('')
   const [lines, setLines] = useState<Line[]>([])
   const [saving, setSaving] = useState(false)
+  const [kind, setKind] = useState<'gong' | 'trong'>('gong')
+  const [mode, setMode] = useState<'existing' | 'new'>('existing')
 
-  const [newOpen, setNewOpen] = useState(false)
   const [newForm, setNewForm] = useState<NewForm>(NEW_EMPTY)
   const [creating, setCreating] = useState(false)
+  // nhập tròng theo số độ (mở modal số độ)
+  const [lensModal, setLensModal] = useState<{ id: number; name: string; lensType: string | null; targetQty?: number } | null>(null)
 
   async function load(): Promise<void> {
     setLoading(true)
@@ -66,37 +70,42 @@ export default function StockIn(): JSX.Element {
     load()
   }, [])
 
-  function openNew(): void {
-    if (!supplierId) {
-      toast.error('Hãy chọn nhà cung cấp trước', 'Sản phẩm mới sẽ thuộc công ty này')
-      return
-    }
-    setNewForm(NEW_EMPTY)
-    setNewOpen(true)
-  }
+  const trongCatId = categories.find((c) => (c.group_name ?? '') === 'Tròng')?.id ?? null
 
   async function addNewProduct(): Promise<void> {
     if (!newForm.name.trim()) return
     setCreating(true)
     try {
       const cost = Number(newForm.cost) || 0
+      const isTrong = kind === 'trong'
+      const targetQty = Math.max(0, Number(newForm.quantity) || 0)
       const res = await window.api.products.create({
         name: newForm.name.trim(),
         sku: newForm.sku.trim() || null,
-        brandId: newForm.brandId ? Number(newForm.brandId) : null,
-        categoryId: newForm.categoryId ? Number(newForm.categoryId) : null,
-        supplierId: supplierId ? Number(supplierId) : null,
+        brandId: isTrong ? null : newForm.brandId ? Number(newForm.brandId) : null,
+        categoryId: isTrong ? trongCatId : newForm.categoryId ? Number(newForm.categoryId) : null,
+        supplierId: isTrong ? null : supplierId ? Number(supplierId) : null,
         gender: newForm.gender || null,
+        lensType: isTrong ? newForm.lensType : null,
         costPrice: cost,
         salePrice: Number(newForm.sale) || 0,
         quantity: 0,
         minQuantity: 0
       })
+      const name = newForm.name.trim()
+      if (isTrong) {
+        // Tròng: nhập tồn theo số độ qua modal; tổng theo độ phải bằng số lượng phiếu nhập
+        const lt = newForm.lensType
+        setNewForm(NEW_EMPTY)
+        setLensModal({ id: res.id, name, lensType: lt, targetQty })
+        toast.success('Đã tạo tròng mới', `Nhập đủ ${targetQty} miếng theo số độ trong cửa sổ vừa mở`)
+        return
+      }
       setLines((prev) => [
         ...prev,
         {
           variantId: res.variantId,
-          name: newForm.name.trim(),
+          name,
           sku: newForm.sku.trim() || null,
           quantity: Number(newForm.quantity) || 1,
           costPrice: cost,
@@ -104,14 +113,19 @@ export default function StockIn(): JSX.Element {
           customPrice: cost <= 0
         }
       ])
-      setNewOpen(false)
-      toast.success('Đã tạo sản phẩm mới & thêm vào phiếu', newForm.name)
+      toast.success('Đã tạo sản phẩm mới & thêm vào phiếu', name)
+      setNewForm(NEW_EMPTY)
     } finally {
       setCreating(false)
     }
   }
 
   function addLine(v: VariantPick): void {
+    // Tròng nhập theo số độ -> mở modal số độ (Cận/Viễn/Cận loạn/Viễn loạn)
+    if (v.categoryGroup === 'Tròng') {
+      setLensModal({ id: v.productId, name: v.name, lensType: v.lensType })
+      return
+    }
     setLines((prev) => {
       const found = prev.find((l) => l.variantId === v.variantId)
       if (found) return prev.map((l) => (l.variantId === v.variantId ? { ...l, quantity: l.quantity + 1 } : l))
@@ -175,37 +189,173 @@ export default function StockIn(): JSX.Element {
           <h2 className="text-2xl text-white">Phiếu nhập mới</h2>
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label className="label">Nhà cung cấp</label>
-            <select className="input" value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
-              <option value="">— Chọn —</option>
-              {suppliers.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+        <div className="mb-4 flex flex-wrap gap-2">
+          <div className="inline-flex gap-1 rounded-lg bg-white/5 p-1">
+            {(
+              [
+                ['gong', 'Nhập gọng'],
+                ['trong', 'Nhập tròng']
+              ] as ['gong' | 'trong', string][]
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                onClick={() => setKind(k)}
+                className={`rounded-md px-4 py-1.5 text-sm font-medium transition ${
+                  kind === k ? 'bg-brand-500/30 text-white' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
+          <div className="inline-flex gap-1 rounded-lg bg-white/5 p-1">
+            {(
+              [
+                ['existing', 'Sản phẩm có sẵn'],
+                ['new', 'Sản phẩm mới']
+              ] as ['existing' | 'new', string][]
+            ).map(([m, label]) => (
+              <button
+                key={m}
+                onClick={() => setMode(m)}
+                className={`rounded-md px-4 py-1.5 text-sm font-medium transition ${
+                  mode === m ? 'bg-accent-500/25 text-white' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4">
+          {kind === 'gong' && (
+            <div>
+              <label className="label">Nhà cung cấp</label>
+              <select className="input" value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
+                <option value="">— Chọn —</option>
+                {suppliers.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div>
             <label className="label">Ngày nhập</label>
             <input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           </div>
         </div>
 
-        <div className="mt-4">
-          <div className="mb-1 flex items-center justify-between">
-            <label className="label mb-0">Thêm sản phẩm vào phiếu</label>
-            <button onClick={openNew} className="inline-flex items-center gap-1.5 text-sm text-brand-200 hover:text-white">
-              <PlusCircle className="h-4 w-4" /> Sản phẩm mới
-            </button>
+        {mode === 'existing' ? (
+          <div className="mt-4">
+            <label className="label">{kind === 'trong' ? 'Chọn tròng để nhập tồn theo số độ' : 'Thêm sản phẩm có sẵn vào phiếu'}</label>
+            <VariantPicker onPick={addLine} kind={kind} placeholder={kind === 'trong' ? 'Tìm tròng để nhập theo số độ...' : 'Tìm gọng / kính mát để nhập thêm...'} />
+            <p className="mt-1 text-xs text-slate-500">
+              {kind === 'trong'
+                ? 'Chọn 1 loại tròng để mở bảng số độ (Cận / Viễn / Cận loạn / Viễn loạn) và nhập số lượng theo từng độ.'
+                : 'Giá nhập lấy đúng giá vốn của sản phẩm (khóa); nếu chưa có ghi “Không”. Bấm ✎ để tùy chỉnh.'}
+            </p>
           </div>
-          <VariantPicker onPick={addLine} placeholder="Tìm sản phẩm đã có để nhập thêm..." />
-          <p className="mt-1 text-xs text-slate-500">
-            Giá nhập lấy đúng giá vốn của sản phẩm (khóa); nếu chưa có ghi “Không”. Bấm ✎ để tùy chỉnh. Hàng chưa có
-            trong kho → bấm “Sản phẩm mới”.
-          </p>
-        </div>
+        ) : (
+          <div className="mt-4 rounded-xl border border-accent-400/20 bg-accent-500/5 p-4">
+            <div className="mb-3 flex items-center gap-2">
+              <PlusCircle className="h-4 w-4 text-accent-300" />
+              <span className="font-sans text-sm font-semibold text-white">
+                Tạo {kind === 'trong' ? 'tròng' : 'gọng / kính mát'} mới rồi thêm vào phiếu
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              {kind === 'trong' && (
+                <div className="col-span-2">
+                  <label className="label">Loại tròng</label>
+                  <div className="inline-flex gap-1 rounded-lg bg-white/5 p-1">
+                    {(
+                      [
+                        ['single', 'Đơn tròng (Cận/Viễn/Loạn)'],
+                        ['multi', 'Đa tròng / Hai tròng (Cận/ADD theo mắt)']
+                      ] as ['single' | 'multi', string][]
+                    ).map(([lt, label]) => (
+                      <button
+                        key={lt}
+                        type="button"
+                        onClick={() => setNewForm({ ...newForm, lensType: lt })}
+                        className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
+                          newForm.lensType === lt ? 'bg-brand-500/30 text-white' : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <div className="col-span-2">
+                <label className="label">Tên sản phẩm *</label>
+                <input className="input" value={newForm.name} onChange={(e) => setNewForm({ ...newForm, name: e.target.value })} />
+              </div>
+              <div>
+                <label className="label">Mã (SKU)</label>
+                <input className="input" value={newForm.sku} onChange={(e) => setNewForm({ ...newForm, sku: e.target.value })} />
+              </div>
+              {kind === 'gong' && (
+                <div>
+                  <label className="label">Thương hiệu</label>
+                  <select className="input" value={newForm.brandId} onChange={(e) => setNewForm({ ...newForm, brandId: e.target.value })}>
+                    <option value="">—</option>
+                    {brands
+                      .filter((b) => !supplierId || String(b.supplierId) === supplierId)
+                      .map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
+              {kind === 'gong' && (
+                <div>
+                  <label className="label">Loại / Chất liệu</label>
+                  <select className="input" value={newForm.categoryId} onChange={(e) => setNewForm({ ...newForm, categoryId: e.target.value })}>
+                    <option value="">—</option>
+                    {categories
+                      .filter((c) => (c.group_name ?? '') !== 'Tròng')
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
+              <div>
+                <label className="label">Giá nhập (₫)</label>
+                <input className="input" type="number" value={newForm.cost} onChange={(e) => setNewForm({ ...newForm, cost: e.target.value })} />
+              </div>
+              <div>
+                <label className="label">Giá bán (₫)</label>
+                <input className="input" type="number" value={newForm.sale} onChange={(e) => setNewForm({ ...newForm, sale: e.target.value })} />
+              </div>
+              <div>
+                <label className="label">{kind === 'trong' ? 'Số lượng nhập (mục tiêu theo độ)' : 'Số lượng nhập'}</label>
+                <input
+                  className="input"
+                  type="number"
+                  min={0}
+                  value={newForm.quantity}
+                  onChange={(e) => setNewForm({ ...newForm, quantity: String(Math.max(0, Number(e.target.value) || 0)) })}
+                />
+              </div>
+            </div>
+            <button className="btn-primary mt-3" onClick={addNewProduct} disabled={creating || !newForm.name.trim() || (kind === 'gong' && !supplierId)}>
+              <PlusCircle className="h-4 w-4" /> {creating ? 'Đang tạo...' : 'Tạo & thêm vào phiếu'}
+            </button>
+            {kind === 'gong' && !supplierId && (
+              <p className="mt-1 text-xs text-amber-300">Hãy chọn nhà cung cấp ở trên trước khi tạo gọng mới.</p>
+            )}
+          </div>
+        )}
 
         <div className="mt-4 space-y-2">
           {lines.length === 0 ? (
@@ -314,83 +464,16 @@ export default function StockIn(): JSX.Element {
         <DataTable columns={histCols} rows={history} loading={loading} rowKey={(r) => r.id} empty="Chưa có phiếu nhập nào" />
       </div>
 
-      {/* Modal: tạo sản phẩm mới ngay trong phiếu nhập */}
-      <Modal
-        open={newOpen}
-        title="Sản phẩm mới"
-        onClose={() => setNewOpen(false)}
-        width="max-w-2xl"
-        footer={
-          <>
-            <button className="btn-ghost" onClick={() => setNewOpen(false)}>
-              Hủy
-            </button>
-            <button className="btn-primary" onClick={addNewProduct} disabled={creating || !newForm.name.trim()}>
-              {creating ? 'Đang tạo...' : 'Tạo & thêm vào phiếu'}
-            </button>
-          </>
-        }
-      >
-        <p className="mb-3 text-sm text-slate-400">
-          Công ty: <span className="font-semibold text-brand-200">{suppliers.find((s) => String(s.id) === supplierId)?.name ?? '—'}</span>{' '}
-          (sản phẩm sẽ thuộc công ty này)
-        </p>
-        <div className="grid grid-cols-2 gap-4">
-          <div className="col-span-2">
-            <label className="label">Tên sản phẩm *</label>
-            <input className="input" value={newForm.name} onChange={(e) => setNewForm({ ...newForm, name: e.target.value })} autoFocus />
-          </div>
-          <div>
-            <label className="label">Mã (SKU)</label>
-            <input className="input" value={newForm.sku} onChange={(e) => setNewForm({ ...newForm, sku: e.target.value })} />
-          </div>
-          <div>
-            <label className="label">Giới tính</label>
-            <select className="input" value={newForm.gender} onChange={(e) => setNewForm({ ...newForm, gender: e.target.value })}>
-              <option value="">—</option>
-              <option value="Nam">Nam</option>
-              <option value="Nữ">Nữ</option>
-              <option value="Unisex">Unisex</option>
-            </select>
-          </div>
-          <div>
-            <label className="label">Thương hiệu</label>
-            <select className="input" value={newForm.brandId} onChange={(e) => setNewForm({ ...newForm, brandId: e.target.value })}>
-              <option value="">—</option>
-              {brands
-                .filter((b) => !supplierId || String(b.supplierId) === supplierId)
-                .map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-            </select>
-          </div>
-          <div>
-            <label className="label">Loại / Chất liệu</label>
-            <select className="input" value={newForm.categoryId} onChange={(e) => setNewForm({ ...newForm, categoryId: e.target.value })}>
-              <option value="">—</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="label">Giá nhập (₫)</label>
-            <input className="input" type="number" value={newForm.cost} onChange={(e) => setNewForm({ ...newForm, cost: e.target.value })} />
-          </div>
-          <div>
-            <label className="label">Giá bán (₫)</label>
-            <input className="input" type="number" value={newForm.sale} onChange={(e) => setNewForm({ ...newForm, sale: e.target.value })} />
-          </div>
-          <div>
-            <label className="label">Số lượng nhập</label>
-            <input className="input" type="number" min={1} value={newForm.quantity} onChange={(e) => setNewForm({ ...newForm, quantity: e.target.value })} />
-          </div>
-        </div>
-      </Modal>
+      {lensModal && (
+        <LensStockModal
+          productId={lensModal.id}
+          productName={lensModal.name}
+          lensType={lensModal.lensType}
+          targetQty={lensModal.targetQty}
+          onClose={() => setLensModal(null)}
+          onChanged={load}
+        />
+      )}
     </div>
   )
 }

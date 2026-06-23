@@ -1,8 +1,75 @@
-import { app, ipcMain, shell } from 'electron'
+import { app, ipcMain, shell, dialog } from 'electron'
+import * as XLSX from 'xlsx'
 import { rawDb } from '../db'
+import { logStockOutAdjustment } from '../lib/adjust'
 
 export function registerSystem(): void {
   ipcMain.handle('system:version', () => app.getVersion())
+
+  // Điều chỉnh tồn 1 sản phẩm (gọng): chênh lệch xuất hiện trong "Xuất kho" như phiếu điều chỉnh.
+  ipcMain.handle('inventory:adjust', (_e, args) => {
+    const { productId, newQty } = args as { productId: number; newQty: number }
+    const db = rawDb()
+    const run = db.transaction(() => {
+      const info = db
+        .prepare(
+          `SELECT v.id AS vid, p.name AS name, p.supplier_id AS sid,
+                  COALESCE(c.group_name,'') AS grp, COALESCE(i.quantity,0) AS q
+           FROM variants v JOIN products p ON p.id = v.product_id
+           LEFT JOIN inventory i ON i.variant_id = v.id
+           LEFT JOIN categories c ON c.id = p.category_id
+           WHERE p.id = ? ORDER BY v.id LIMIT 1`
+        )
+        .get(productId) as { vid: number; name: string; sid: number | null; grp: string; q: number } | undefined
+      if (!info) return { ok: false }
+      const nq = Math.max(0, Number(newQty) || 0)
+      const delta = info.q - nq // > 0 = giảm tồn (xuất kho)
+      db.prepare('UPDATE inventory SET quantity = ? WHERE variant_id = ?').run(nq, info.vid)
+      // Chỉ ghi Xuất kho khi tồn GIẢM; tăng tồn thì không
+      if (delta > 0) {
+        logStockOutAdjustment(db, {
+          variantId: info.vid,
+          supplierId: info.sid,
+          lineType: info.grp === 'Tròng' ? 'Tròng' : info.grp || 'Gọng',
+          quantity: delta,
+          note: `Điều chỉnh tồn: ${info.name} (${info.q} → ${nq})`
+        })
+      }
+      return { ok: true, delta }
+    })
+    return run()
+  })
+
+  // Xuất dữ liệu ra Excel. payload: { defaultName, sheets: [{ name, rows: [{...}] }] }
+  ipcMain.handle('export:toExcel', async (_e, payload) => {
+    const p = payload as { defaultName?: string; sheets: { name: string; rows: Record<string, unknown>[] }[] }
+    const res = await dialog.showSaveDialog({
+      title: 'Xuất dữ liệu ra Excel',
+      defaultPath: (p.defaultName || 'xuat-du-lieu') + '.xlsx',
+      filters: [{ name: 'Excel', extensions: ['xlsx'] }]
+    })
+    if (res.canceled || !res.filePath) return { ok: false }
+    const wb = XLSX.utils.book_new()
+    for (const s of p.sheets) {
+      const ws = XLSX.utils.json_to_sheet(s.rows.length ? s.rows : [{}])
+      XLSX.utils.book_append_sheet(wb, ws, (s.name || 'Sheet').slice(0, 31))
+    }
+    XLSX.writeFile(wb, res.filePath)
+    return { ok: true, path: res.filePath }
+  })
+
+  // Reset toàn bộ dữ liệu nghiệp vụ (giữ lại cài đặt). Người dùng nhập dữ liệu mới sau đó.
+  ipcMain.handle('data:reset', () => {
+    const db = rawDb()
+    db.exec(`
+      DELETE FROM invoice_items; DELETE FROM prescriptions; DELETE FROM invoices;
+      DELETE FROM customers; DELETE FROM stock_in_items; DELETE FROM stock_in;
+      DELETE FROM supplier_debts; DELETE FROM lens_stock; DELETE FROM inventory;
+      DELETE FROM variants; DELETE FROM products; DELETE FROM brands; DELETE FROM suppliers;
+    `)
+    db.exec("DELETE FROM sqlite_sequence WHERE name NOT IN ('settings')")
+    return { ok: true }
+  })
 
   // Tìm kiếm toàn cục: sản phẩm + khách hàng
   ipcMain.handle('search:global', (_e, keyword) => {

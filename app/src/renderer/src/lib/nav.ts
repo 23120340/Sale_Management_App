@@ -3,6 +3,7 @@ import {
   ShoppingCart,
   Boxes,
   PackagePlus,
+  PackageMinus,
   Users,
   Truck,
   BarChart3,
@@ -20,6 +21,7 @@ export interface NavItem {
 export const NAV_ITEMS: NavItem[] = [
   { path: '/', label: 'Tổng quan', icon: LayoutDashboard, desc: 'Số liệu kinh doanh tức thời' },
   { path: '/sales', label: 'Bán hàng', icon: ShoppingCart, desc: 'Tạo đơn, gọng + tròng + số độ' },
+  { path: '/exports', label: 'Xuất kho', icon: PackageMinus, desc: 'Chi tiết gọng/tròng đã bán' },
   { path: '/products', label: 'Sản phẩm & Tồn kho', icon: Boxes, desc: 'Danh mục hàng hóa và tồn kho' },
   { path: '/stock-in', label: 'Nhập kho', icon: PackagePlus, desc: 'Phiếu nhập theo nhà cung cấp' },
   { path: '/customers', label: 'Khách hàng', icon: Users, desc: 'Hồ sơ khách & đơn kính' },

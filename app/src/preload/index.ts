@@ -25,6 +25,9 @@ const api = {
     update: (id: number, d: unknown) => ipcRenderer.invoke('products:update', id, d),
     remove: (id: number) => ipcRenderer.invoke('products:delete', id)
   },
+  inventory: {
+    adjust: (args: unknown) => ipcRenderer.invoke('inventory:adjust', args)
+  },
   variants: {
     pickList: (opts?: unknown) => ipcRenderer.invoke('variants:pickList', opts),
     companies: () => ipcRenderer.invoke('companies:withProducts')
@@ -35,6 +38,7 @@ const api = {
   },
   sales: {
     list: (opts?: unknown) => ipcRenderer.invoke('sales:list', opts),
+    items: (opts?: unknown) => ipcRenderer.invoke('sales:items', opts),
     get: (id: number) => ipcRenderer.invoke('sales:get', id),
     create: (d: unknown) => ipcRenderer.invoke('sales:create', d),
     setDelivered: (id: number, delivered: boolean) => ipcRenderer.invoke('sales:setDelivered', id, delivered),
@@ -46,6 +50,12 @@ const api = {
   settings: {
     all: () => ipcRenderer.invoke('settings:all'),
     set: (key: string, value: string) => ipcRenderer.invoke('settings:set', key, value)
+  },
+  lens: {
+    byProduct: (productId: number) => ipcRenderer.invoke('lens:byProduct', productId),
+    addStock: (args: unknown) => ipcRenderer.invoke('lens:addStock', args),
+    setStock: (args: unknown) => ipcRenderer.invoke('lens:setStock', args),
+    matchProducts: (opts: unknown) => ipcRenderer.invoke('lens:matchProducts', opts)
   },
   customers: {
     list: (keyword?: string) => ipcRenderer.invoke('customers:list', keyword),
@@ -67,7 +77,9 @@ const api = {
     userDataPath: () => ipcRenderer.invoke('system:userDataPath'),
     openUserData: () => ipcRenderer.invoke('system:openUserData'),
     search: (keyword: string) => ipcRenderer.invoke('search:global', keyword),
-    notifications: () => ipcRenderer.invoke('notifications:recent')
+    notifications: () => ipcRenderer.invoke('notifications:recent'),
+    exportExcel: (payload: unknown) => ipcRenderer.invoke('export:toExcel', payload),
+    resetData: () => ipcRenderer.invoke('data:reset')
   }
 }
 

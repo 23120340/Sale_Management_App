@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Trash2, CreditCard, UserPlus, Search, Glasses, Eye, Printer, ShoppingCart, History, ShoppingBag, Wallet } from 'lucide-react'
+import { Trash2, CreditCard, UserPlus, Search, Glasses, Eye, Printer, ShoppingCart, ShoppingBag, Wallet } from 'lucide-react'
 import VariantPicker from '../components/VariantPicker'
 import Modal from '../components/Modal'
 import CardTitle from '../components/CardTitle'
 import Receipt from '../components/Receipt'
-import SalesHistory from '../components/SalesHistory'
 import { useToast } from '../components/Toast'
 import { formatVND, formatNumber } from '../lib/format'
 
@@ -12,6 +11,13 @@ type LineType = 'Gọng' | 'Tròng' | 'Kính mát' | 'Khác'
 const LINE_TYPES: LineType[] = ['Gọng', 'Tròng', 'Kính mát', 'Khác']
 const PAYMENTS = ['Tiền mặt', 'Chuyển khoản', 'Thẻ']
 
+interface LensDeg {
+  sph: string
+  cyl: string
+  add_power: string
+  eye: string
+  quantity: number
+}
 interface CartLine {
   variantId: number
   name: string
@@ -20,6 +26,36 @@ interface CartLine {
   quantity: number
   unitPrice: number
   stock: number
+  isTrong?: boolean
+  lens?: LensDeg[]
+  // đơn tròng
+  sph?: string
+  cyl?: string
+  // đa tròng / hai tròng (mỗi mắt là 1 miếng riêng; đơn giá là giá theo CẶP)
+  isMulti?: boolean
+  sphL?: string
+  addL?: string
+  sellL?: boolean
+  sphR?: string
+  addR?: string
+  sellR?: boolean
+}
+
+/** Số độ hiển thị: 0 -> "0", dương -> "+x.xx", âm -> "-x.xx" */
+function fmtPow(s: string): string {
+  const n = parseFloat(s)
+  if (isNaN(n)) return s
+  if (n === 0) return '0'
+  return (n > 0 ? '+' : '-') + Math.abs(n).toFixed(2)
+}
+
+/** Thành tiền 1 dòng (đa tròng = số mắt bán × nửa giá cặp × số bộ) */
+function lineTotal(l: CartLine): number {
+  if (l.isMulti) {
+    const eyes = (l.sellL ? 1 : 0) + (l.sellR ? 1 : 0)
+    return l.quantity * eyes * (l.unitPrice / 2)
+  }
+  return l.quantity * l.unitPrice
 }
 
 const RX_EMPTY = {
@@ -36,13 +72,111 @@ function guessType(v: VariantPick): LineType {
   return 'Khác'
 }
 
+/** Chọn số độ cho 1 dòng tròng trong giỏ (đơn tròng = Cận/Loạn; đa tròng = Cận/ADD theo từng mắt). */
+function TrongDegPicker({ line, onPatch }: { line: CartLine; onPatch: (p: Partial<CartLine>) => void }): JSX.Element {
+  const lens = line.lens || []
+
+  if (line.isMulti) {
+    const renderEye = (eye: 'L' | 'R'): JSX.Element => {
+      const curSph = eye === 'L' ? line.sphL : line.sphR
+      const curAdd = eye === 'L' ? line.addL : line.addR
+      const sell = eye === 'L' ? line.sellL : line.sellR
+      const degs = lens.filter((d) => d.eye === eye)
+      const sphOpts = [...new Set(degs.map((d) => d.sph))]
+      const addOpts = degs.filter((d) => d.sph === curSph).map((d) => d.add_power)
+      const left = degs.find((d) => d.sph === curSph && d.add_power === curAdd)?.quantity ?? 0
+      const setSph = (ns: string): void => {
+        const firstAdd = degs.filter((d) => d.sph === ns)[0]?.add_power
+        onPatch(eye === 'L' ? { sphL: ns, addL: firstAdd } : { sphR: ns, addR: firstAdd })
+      }
+      const setAdd = (na: string): void => onPatch(eye === 'L' ? { addL: na } : { addR: na })
+      const setSell = (b: boolean): void => onPatch(eye === 'L' ? { sellL: b } : { sellR: b })
+      return (
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex w-24 items-center gap-1.5 text-xs">
+            <input type="checkbox" className="h-3.5 w-3.5 accent-brand-500" checked={!!sell} onChange={(e) => setSell(e.target.checked)} />
+            <span className={eye === 'L' ? 'text-sky-300' : 'text-emerald-300'}>{eye === 'L' ? 'Mắt trái' : 'Mắt phải'}</span>
+          </label>
+          <select className="input h-8 w-24 py-0.5 text-xs" value={curSph ?? ''} disabled={!sell} onChange={(e) => setSph(e.target.value)}>
+            {sphOpts.map((s) => (
+              <option key={s} value={s}>
+                Cận {fmtPow(s)}
+              </option>
+            ))}
+          </select>
+          <select className="input h-8 w-24 py-0.5 text-xs" value={curAdd ?? ''} disabled={!sell} onChange={(e) => setAdd(e.target.value)}>
+            {addOpts.map((a) => (
+              <option key={a} value={a}>
+                ADD {fmtPow(a)}
+              </option>
+            ))}
+          </select>
+          <span className="text-xs text-slate-400">Còn {left} miếng</span>
+        </div>
+      )
+    }
+    return (
+      <div className="mt-2 space-y-1.5 border-t border-white/5 pt-2">
+        {lens.length > 0 ? (
+          <>
+            {renderEye('L')}
+            {renderEye('R')}
+            <p className="text-[11px] text-slate-500">Đa tròng: mỗi mắt là 1 miếng riêng, đơn giá là giá theo cặp (1 cặp = 2 miếng).</p>
+          </>
+        ) : (
+          <span className="text-xs text-amber-300">Chưa có tồn theo độ — sẽ trừ theo loại</span>
+        )}
+      </div>
+    )
+  }
+
+  // đơn tròng (Cận = SPH âm, Viễn = SPH dương; Loạn = CYL ≠ 0)
+  const sphOpts = [...new Set(lens.map((x) => x.sph))].sort((a, b) => parseFloat(a) - parseFloat(b))
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-white/5 pt-2">
+      <span className="text-xs text-slate-400">Số độ:</span>
+      {lens.length > 0 ? (
+        <>
+          <select
+            className="input h-9 w-40 py-1"
+            value={line.sph ?? ''}
+            onChange={(e) => {
+              const ns = e.target.value
+              const firstCyl = lens.filter((x) => x.sph === ns)[0]?.cyl
+              onPatch({ sph: ns, cyl: firstCyl })
+            }}
+          >
+            {sphOpts.map((s) => (
+              <option key={s} value={s}>
+                {parseFloat(s) > 0 ? 'Viễn' : 'Cận'} {fmtPow(s)}
+              </option>
+            ))}
+          </select>
+          <select className="input h-9 w-36 py-1" value={line.cyl ?? ''} onChange={(e) => onPatch({ cyl: e.target.value })}>
+            {lens
+              .filter((x) => x.sph === line.sph)
+              .sort((a, b) => parseFloat(a.cyl) - parseFloat(b.cyl))
+              .map((x) => (
+                <option key={x.cyl} value={x.cyl}>
+                  {parseFloat(x.cyl) !== 0 ? `Loạn ${fmtPow(x.cyl)}` : 'Không loạn'}
+                </option>
+              ))}
+          </select>
+          <span className="text-xs text-slate-400">Còn {lens.find((x) => x.sph === line.sph && x.cyl === line.cyl)?.quantity ?? 0}</span>
+        </>
+      ) : (
+        <span className="text-xs text-amber-300">Chưa có tồn theo độ — sẽ trừ theo loại</span>
+      )}
+    </div>
+  )
+}
+
 export default function Sales(): JSX.Element {
   const toast = useToast()
-  const [tab, setTab] = useState<'pos' | 'history'>('pos')
   const [cart, setCart] = useState<CartLine[]>([])
   const [discount, setDiscount] = useState(0)
   const [payment, setPayment] = useState(PAYMENTS[0])
-  const [pickGroup, setPickGroup] = useState('')
+  const [pickKind, setPickKind] = useState<'gong' | 'trong'>('gong')
   const [delivered, setDelivered] = useState(true)
   const [note, setNote] = useState('')
   const [saving, setSaving] = useState(false)
@@ -78,7 +212,30 @@ export default function Sales(): JSX.Element {
     return () => document.removeEventListener('mousedown', onDoc)
   }, [])
 
-  function addToCart(v: VariantPick): void {
+  async function addToCart(v: VariantPick): Promise<void> {
+    let lens: LensDeg[] | undefined
+    let sph: string | undefined
+    let cyl: string | undefined
+    const isTrong = v.categoryGroup === 'Tròng'
+    const isMulti = isTrong && (v.lensType === 'multi' || false)
+    let sphL: string | undefined
+    let addL: string | undefined
+    let sphR: string | undefined
+    let addR: string | undefined
+    if (isTrong) {
+      lens = await window.api.lens.byProduct(v.productId)
+      if (isMulti || lens.some((d) => d.add_power)) {
+        const firstL = lens.find((d) => d.eye === 'L')
+        const firstR = lens.find((d) => d.eye === 'R')
+        sphL = firstL?.sph
+        addL = firstL?.add_power
+        sphR = firstR?.sph
+        addR = firstR?.add_power
+      } else if (lens.length) {
+        sph = lens[0].sph
+        cyl = lens[0].cyl
+      }
+    }
     setCart((prev) => {
       const f = prev.find((l) => l.variantId === v.variantId)
       if (f) return prev.map((l) => (l.variantId === v.variantId ? { ...l, quantity: l.quantity + 1 } : l))
@@ -91,7 +248,18 @@ export default function Sales(): JSX.Element {
           lineType: guessType(v),
           quantity: 1,
           unitPrice: v.salePrice || 0,
-          stock: v.stock
+          stock: v.stock,
+          isTrong,
+          lens,
+          sph,
+          cyl,
+          isMulti: isMulti || (lens?.some((d) => d.add_power) ?? false),
+          sphL,
+          addL,
+          sellL: true,
+          sphR,
+          addR,
+          sellR: true
         }
       ]
     })
@@ -101,7 +269,7 @@ export default function Sales(): JSX.Element {
     setCart((prev) => prev.map((l) => (l.variantId === id ? { ...l, ...p } : l)))
   }
 
-  const subtotal = cart.reduce((s, l) => s + l.quantity * l.unitPrice, 0)
+  const subtotal = cart.reduce((s, l) => s + lineTotal(l), 0)
   const finalTotal = Math.max(0, subtotal - discount)
 
   function resetAll(): void {
@@ -131,12 +299,44 @@ export default function Sales(): JSX.Element {
         delivered,
         note,
         prescription: showRx ? rx : null,
-        items: cart.map((l) => ({
-          variantId: l.variantId,
-          lineType: l.lineType,
-          quantity: l.quantity,
-          unitPrice: l.unitPrice
-        }))
+        items: cart.flatMap((l) => {
+          if (l.isMulti) {
+            // Mỗi mắt = 1 miếng riêng; đơn giá mỗi miếng = nửa giá cặp
+            const half = l.unitPrice / 2
+            const out: Record<string, unknown>[] = []
+            if (l.sellL)
+              out.push({
+                variantId: l.variantId,
+                lineType: 'Tròng',
+                quantity: l.quantity,
+                unitPrice: half,
+                sph: l.sphL ?? null,
+                addPower: l.addL ?? null,
+                eye: 'L'
+              })
+            if (l.sellR)
+              out.push({
+                variantId: l.variantId,
+                lineType: 'Tròng',
+                quantity: l.quantity,
+                unitPrice: half,
+                sph: l.sphR ?? null,
+                addPower: l.addR ?? null,
+                eye: 'R'
+              })
+            return out
+          }
+          return [
+            {
+              variantId: l.variantId,
+              lineType: l.lineType,
+              quantity: l.quantity,
+              unitPrice: l.unitPrice,
+              sph: l.sph ?? null,
+              cyl: l.cyl ?? null
+            }
+          ]
+        })
       })
       const full = await window.api.sales.get(res.id)
       setReceipt(full as { invoice: any; items: any[]; prescription: any })
@@ -148,53 +348,40 @@ export default function Sales(): JSX.Element {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="inline-flex gap-1 rounded-xl glass p-1">
-        <button
-          onClick={() => setTab('pos')}
-          className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition ${
-            tab === 'pos' ? 'bg-brand-500/25 text-white' : 'text-slate-300 hover:text-white'
-          }`}
-        >
-          <ShoppingCart className="h-4 w-4" /> Bán hàng
-        </button>
-        <button
-          onClick={() => setTab('history')}
-          className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition ${
-            tab === 'history' ? 'bg-brand-500/25 text-white' : 'text-slate-300 hover:text-white'
-          }`}
-        >
-          <History className="h-4 w-4" /> Lịch sử / Xuất kho
-        </button>
-      </div>
-
-      {tab === 'history' ? (
-        <SalesHistory />
-      ) : (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-5">
       {/* Trái: chọn sản phẩm + giỏ */}
       <div className="space-y-4 xl:col-span-3">
         <div className="glass-card space-y-3 p-4">
           <CardTitle icon={ShoppingCart}>Chọn sản phẩm</CardTitle>
           <div className="inline-flex gap-1 rounded-lg bg-white/5 p-1">
-            {[
-              ['', 'Tất cả'],
-              ['Gọng', 'Gọng'],
-              ['Tròng', 'Tròng'],
-              ['Kính mát', 'Kính mát']
-            ].map(([g, label]) => (
+            {(
+              [
+                ['gong', 'Gọng / Kính mát'],
+                ['trong', 'Tròng']
+              ] as ['gong' | 'trong', string][]
+            ).map(([k, label]) => (
               <button
-                key={g || 'all'}
-                onClick={() => setPickGroup(g)}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
-                  pickGroup === g ? 'bg-brand-500/30 text-white' : 'text-slate-300 hover:text-white'
+                key={k}
+                onClick={() => setPickKind(k)}
+                className={`rounded-md px-4 py-1.5 text-sm font-medium transition ${
+                  pickKind === k ? 'bg-brand-500/30 text-white' : 'text-slate-300 hover:text-white'
                 }`}
               >
                 {label}
               </button>
             ))}
           </div>
-          <VariantPicker onPick={addToCart} group={pickGroup || null} placeholder="Tìm sản phẩm để thêm vào đơn..." />
+          <VariantPicker
+            onPick={addToCart}
+            kind={pickKind}
+            placeholder={pickKind === 'trong' ? 'Tìm tròng theo tên...' : 'Tìm gọng / kính mát...'}
+          />
+          {pickKind === 'trong' && (
+            <p className="text-xs text-slate-500">
+              Sau khi thêm tròng, chọn <b>số độ</b> ngay trên dòng trong giỏ (đơn tròng: Cận/Loạn — đa tròng: Cận/ADD theo từng
+              mắt) để trừ đúng tồn theo độ.
+            </p>
+          )}
         </div>
 
         <div className="glass-card min-h-[320px] p-4">
@@ -257,10 +444,9 @@ export default function Sales(): JSX.Element {
                       value={l.unitPrice}
                       onChange={(e) => patch(l.variantId, { unitPrice: Number(e.target.value) })}
                     />
-                    <span className="ml-auto text-sm font-semibold text-brand-200">
-                      {formatVND(l.quantity * l.unitPrice)}
-                    </span>
+                    <span className="ml-auto text-sm font-semibold text-brand-200">{formatVND(lineTotal(l))}</span>
                   </div>
+                  {l.isTrong && <TrongDegPicker line={l} onPatch={(p) => patch(l.variantId, p)} />}
                 </div>
               ))}
             </div>
@@ -320,8 +506,8 @@ export default function Sales(): JSX.Element {
             className="flex w-full items-center justify-between text-slate-200"
           >
             <span className="flex items-center gap-2">
-              <Eye className="h-4 w-4 text-brand-300" />
-              <span className="font-sans text-base font-semibold text-white">Đơn kính (số độ)</span>
+              <Eye className="h-5 w-5 text-brand-300" />
+              <span className="font-heading text-2xl tracking-wide text-white">Đơn kính (số độ)</span>
             </span>
             <span className="chip">{showRx ? 'Ẩn' : 'Thêm'}</span>
           </button>
@@ -425,8 +611,6 @@ export default function Sales(): JSX.Element {
           <Receipt invoice={receipt.invoice} items={receipt.items} prescription={receipt.prescription} />
         )}
       </Modal>
-        </div>
-      )}
     </div>
   )
 }

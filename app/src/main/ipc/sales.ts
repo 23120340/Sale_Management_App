@@ -20,8 +20,16 @@ export function registerSales(): void {
       }
 
       // 2) Tính tiền
-      const items: { variantId: number | null; lineType: string; quantity: number; unitPrice: number }[] =
-        p.items ?? []
+      const items: {
+        variantId: number | null
+        lineType: string
+        quantity: number
+        unitPrice: number
+        sph?: string | null
+        cyl?: string | null
+        addPower?: string | null
+        eye?: string | null
+      }[] = p.items ?? []
       let total = 0
       for (const it of items) total += (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0)
       const discount = Number(p.discount) || 0
@@ -81,23 +89,62 @@ export function registerSales(): void {
 
       // 5) Chi tiết + trừ tồn
       const insItem = db.prepare(
-        `INSERT INTO invoice_items (invoice_id, variant_id, line_type, quantity, unit_price, amount, prescription_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO invoice_items (invoice_id, variant_id, line_type, quantity, unit_price, amount, sph, cyl, add_power, eye, prescription_id)
+         VALUES (@invoiceId, @variantId, @lineType, @quantity, @unitPrice, @amount, @sph, @cyl, @addPower, @eye, @prescriptionId)`
       )
       const updInv = db.prepare('UPDATE inventory SET quantity = quantity - ? WHERE variant_id = ?')
+      // Đơn tròng: trừ theo Cận/Loạn
+      const lensDec = db.prepare(
+        `UPDATE lens_stock SET quantity = quantity - @qty
+         WHERE product_id = (SELECT product_id FROM variants WHERE id = @variantId)
+           AND sph = @sph AND cyl = @cyl AND add_power = '' AND eye = ''`
+      )
+      // Đa/hai tròng: trừ theo Cận × ADD × mắt (mỗi mắt là 1 miếng riêng)
+      const lensDecMulti = db.prepare(
+        `UPDATE lens_stock SET quantity = quantity - @qty
+         WHERE product_id = (SELECT product_id FROM variants WHERE id = @variantId)
+           AND sph = @sph AND add_power = @addPower AND eye = @eye AND cyl = ''`
+      )
+      const rx = (p.prescription ?? {}) as Record<string, unknown>
       for (const it of items) {
         const qty = Number(it.quantity) || 0
         const price = Number(it.unitPrice) || 0
-        insItem.run(
+        const isTrong = it.lineType === 'Tròng'
+        const eye = it.eye != null && String(it.eye).trim() !== '' ? String(it.eye) : ''
+        const addPower = it.addPower != null && String(it.addPower).trim() !== '' ? String(it.addPower) : ''
+        const isMulti = isTrong && eye !== ''
+        const sph =
+          it.sph != null && String(it.sph).trim() !== ''
+            ? String(it.sph)
+            : !isMulti && rx.sphOd
+              ? String(rx.sphOd)
+              : null
+        const cyl = isMulti
+          ? null
+          : it.cyl != null && String(it.cyl).trim() !== ''
+            ? String(it.cyl)
+            : rx.cylOd
+              ? String(rx.cylOd)
+              : null
+        insItem.run({
           invoiceId,
-          it.variantId ?? null,
-          it.lineType ?? null,
-          qty,
-          price,
-          qty * price,
-          it.lineType === 'Tròng' ? prescriptionId : null
-        )
+          variantId: it.variantId ?? null,
+          lineType: it.lineType ?? null,
+          quantity: qty,
+          unitPrice: price,
+          amount: qty * price,
+          sph: isTrong ? sph : null,
+          cyl: isTrong && !isMulti ? cyl : null,
+          addPower: isMulti ? addPower : null,
+          eye: isMulti ? eye : null,
+          prescriptionId: isTrong ? prescriptionId : null
+        })
         if (it.variantId) updInv.run(qty, it.variantId)
+        // Trừ tồn theo số độ cho tròng
+        if (isTrong && it.variantId && sph != null) {
+          if (isMulti) lensDecMulti.run({ qty, variantId: it.variantId, sph, addPower, eye })
+          else if (cyl != null) lensDec.run({ qty, variantId: it.variantId, sph, cyl })
+        }
       }
 
       // 6) Cộng điểm tích lũy (1 điểm / 10.000đ)
@@ -111,6 +158,53 @@ export function registerSales(): void {
       return { id: invoiceId, code, finalTotal }
     })
     return run(d)
+  })
+
+  // Chi tiết từng sản phẩm đã bán (xuất kho) — giống file Excel, lọc theo gọng/tròng
+  ipcMain.handle('sales:items', (_e, opts) => {
+    const o = (opts ?? {}) as { kind?: string; from?: string; to?: string; source?: string; limit?: number }
+    const where: string[] = []
+    const params: Record<string, unknown> = {}
+    if (o.from) {
+      where.push('date(inv.date) >= date(@from)')
+      params.from = o.from
+    }
+    if (o.to) {
+      where.push('date(inv.date) <= date(@to)')
+      params.to = o.to
+    }
+    if (o.source) {
+      where.push('inv.source = @source')
+      params.source = o.source
+    } else {
+      // Xuất kho không tính 'danh-ba' (trùng với xuất gọng/tròng)
+      where.push("COALESCE(inv.source,'pos') <> 'danh-ba'")
+    }
+    if (o.kind === 'trong') where.push("IFNULL(c.group_name,'') = 'Tròng'")
+    else if (o.kind === 'gong') where.push("IFNULL(c.group_name,'') <> 'Tròng'")
+    params.limit = o.limit ?? 100000
+    return rawDb()
+      .prepare(
+        `SELECT ii.id, inv.code, inv.date, inv.source,
+                ii.line_type AS lineType, ii.quantity AS qty, ii.unit_price AS unitPrice, ii.amount,
+                ii.sph, ii.cyl, ii.add_power AS addPower, ii.eye,
+                COALESCE(v.sku, p.sku) AS sku,
+                COALESCE(p.name, ii.line_type) AS productName, b.name AS brandName,
+                COALESCE(s.name, si.name) AS supplierName,
+                c.group_name AS categoryGroup, cu.name AS customerName
+         FROM invoice_items ii
+         JOIN invoices inv ON inv.id = ii.invoice_id
+         LEFT JOIN variants v ON v.id = ii.variant_id
+         LEFT JOIN products p ON p.id = v.product_id
+         LEFT JOIN brands b ON b.id = p.brand_id
+         LEFT JOIN suppliers s ON s.id = p.supplier_id
+         LEFT JOIN suppliers si ON si.id = inv.supplier_id
+         LEFT JOIN categories c ON c.id = p.category_id
+         LEFT JOIN customers cu ON cu.id = inv.customer_id
+         ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+         ORDER BY inv.id DESC, ii.id DESC LIMIT @limit`
+      )
+      .all(params)
   })
 
   ipcMain.handle('sales:list', (_e, opts) => {

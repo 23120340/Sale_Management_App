@@ -8,7 +8,8 @@ import { formatVND, formatNumber, formatDate } from '../lib/format'
 
 const SOURCE_BADGE: Record<string, { label: string; cls: string }> = {
   pos: { label: 'Tại quầy', cls: 'bg-brand-500/20 text-brand-100' },
-  'xuat-gong': { label: 'Xuất kho', cls: 'bg-violet-500/20 text-violet-100' },
+  'xuat-gong': { label: 'Xuất gọng', cls: 'bg-violet-500/20 text-violet-100' },
+  'xuat-trong': { label: 'Xuất tròng', cls: 'bg-accent-500/20 text-accent-300' },
   'danh-ba': { label: 'Danh bạ', cls: 'bg-slate-500/20 text-slate-200' }
 }
 
@@ -99,6 +100,7 @@ export default function SalesHistory(): JSX.Element {
             <option value="">Tất cả</option>
             <option value="pos">Bán tại quầy</option>
             <option value="xuat-gong">Xuất kho (gọng)</option>
+            <option value="xuat-trong">Xuất kho (tròng)</option>
             <option value="danh-ba">Danh bạ khách</option>
           </select>
         </div>
@@ -109,6 +111,37 @@ export default function SalesHistory(): JSX.Element {
         <div>
           <label className="label">Đến ngày</label>
           <input type="date" className="input w-40" value={to} onChange={(e) => setTo(e.target.value)} />
+        </div>
+        <div className="flex gap-1.5">
+          {(
+            [
+              ['Hôm nay', 'today'],
+              ['Tuần này', 'week'],
+              ['Tháng này', 'month'],
+              ['Tất cả', 'all']
+            ] as [string, string][]
+          ).map(([label, k]) => (
+            <button
+              key={k}
+              onClick={() => {
+                const t = new Date()
+                const iso = (d: Date): string => d.toISOString().slice(0, 10)
+                if (k === 'all') {
+                  setFrom('')
+                  setTo('')
+                  return
+                }
+                let f = new Date(t)
+                if (k === 'week') f.setDate(t.getDate() - ((t.getDay() + 6) % 7))
+                else if (k === 'month') f = new Date(t.getFullYear(), t.getMonth(), 1)
+                setFrom(iso(f))
+                setTo(iso(t))
+              }}
+              className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs text-slate-300 hover:bg-white/10"
+            >
+              {label}
+            </button>
+          ))}
         </div>
         <p className="ml-auto text-sm text-slate-400">{rows.length} đơn</p>
       </div>

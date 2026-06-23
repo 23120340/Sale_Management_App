@@ -6,6 +6,7 @@ import Suppliers from './pages/Suppliers'
 import Customers from './pages/Customers'
 import StockIn from './pages/StockIn'
 import Sales from './pages/Sales'
+import Exports from './pages/Exports'
 import Reports from './pages/Reports'
 import Settings from './pages/Settings'
 
@@ -15,6 +16,7 @@ export default function App(): JSX.Element {
       <Route element={<Layout />}>
         <Route path="/" element={<Dashboard />} />
         <Route path="/sales" element={<Sales />} />
+        <Route path="/exports" element={<Exports />} />
         <Route path="/products" element={<Products />} />
         <Route path="/stock-in" element={<StockIn />} />
         <Route path="/customers" element={<Customers />} />

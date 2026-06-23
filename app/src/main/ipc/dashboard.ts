@@ -25,22 +25,24 @@ export function registerDashboard(): void {
     )
 
     // Doanh thu trong khoảng đã chọn
+    // Doanh thu chỉ tính nguồn bán thật (loại danh bạ khách trùng + điều chỉnh tồn)
+    const SRC = "AND COALESCE(source,'pos') NOT IN ('danh-ba','dieu-chinh')"
     const range = db
       .prepare(
         `SELECT COALESCE(SUM(final_total),0) AS revenue, COUNT(*) AS invoices
-         FROM invoices WHERE date(date) BETWEEN date(@from) AND date(@to)`
+         FROM invoices WHERE date(date) BETWEEN date(@from) AND date(@to) ${SRC}`
       )
       .get({ from, to }) as { revenue: number; invoices: number }
 
     const revenueToday = one(
-      `SELECT COALESCE(SUM(final_total),0) AS v FROM invoices WHERE date(date)=date('now','localtime')`
+      `SELECT COALESCE(SUM(final_total),0) AS v FROM invoices WHERE date(date)=date('now','localtime') ${SRC}`
     )
 
     // Chuỗi doanh thu theo ngày trong khoảng (chỉ ngày có dữ liệu)
     const series = db
       .prepare(
         `SELECT strftime('%d/%m', date) AS label, date(date) AS d, COALESCE(SUM(final_total),0) AS total
-         FROM invoices WHERE date(date) BETWEEN date(@from) AND date(@to)
+         FROM invoices WHERE date(date) BETWEEN date(@from) AND date(@to) ${SRC}
          GROUP BY date(date) ORDER BY d`
       )
       .all({ from, to })

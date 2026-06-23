@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { Plus, Pencil, Trash2, Search, AlertTriangle } from 'lucide-react'
 import DataTable, { type Column } from '../components/DataTable'
 import Modal from '../components/Modal'
+import LensStockModal from '../components/LensStockModal'
 import { useToast } from '../components/Toast'
 import { formatNumber, formatVND } from '../lib/format'
 
@@ -46,10 +47,10 @@ function toPayload(f: FormState): Record<string, unknown> {
     categoryId: f.categoryId ? Number(f.categoryId) : null,
     supplierId: f.supplierId ? Number(f.supplierId) : null,
     gender: f.gender || null,
-    costPrice: Number(f.costPrice) || 0,
-    salePrice: Number(f.salePrice) || 0,
-    quantity: Number(f.quantity) || 0,
-    minQuantity: Number(f.minQuantity) || 0,
+    costPrice: Math.max(0, Number(f.costPrice) || 0),
+    salePrice: Math.max(0, Number(f.salePrice) || 0),
+    quantity: Math.max(0, Number(f.quantity) || 0),
+    minQuantity: Math.max(0, Number(f.minQuantity) || 0),
     color: f.color.trim() || null,
     size: f.size.trim() || null,
     description: f.description.trim() || null
@@ -84,6 +85,17 @@ export default function Products(): JSX.Element {
   const [groupFilter, setGroupFilter] = useState('')
   const [priceRange, setPriceRange] = useState(0)
   const [sort, setSort] = useState<'none' | 'price-asc' | 'price-desc'>('none')
+  const [kindTab, setKindTab] = useState<'gong' | 'trong'>('gong')
+  const [materialFilter, setMaterialFilter] = useState('')
+  const [lensProduct, setLensProduct] = useState<{ id: number; name: string; lensType: string | null } | null>(null)
+  // chỉnh tồn khi sửa sản phẩm (gọng)
+  const [editStock, setEditStock] = useState(0)
+  const [editIsTrong, setEditIsTrong] = useState(false)
+  // lọc tròng theo số độ
+  const [degGroup, setDegGroup] = useState('')
+  const [degSph, setDegSph] = useState('')
+  const [degCyl, setDegCyl] = useState('')
+  const [degIds, setDegIds] = useState<number[] | null>(null)
   const toast = useToast()
 
   useEffect(() => {
@@ -111,13 +123,36 @@ export default function Products(): JSX.Element {
     load()
   }, [])
 
+  // Lọc tròng theo số độ -> lấy danh sách product_id khớp
+  useEffect(() => {
+    if (kindTab !== 'trong' || (!degGroup && !degSph.trim() && !degCyl.trim())) {
+      setDegIds(null)
+      return
+    }
+    let alive = true
+    window.api.lens
+      .matchProducts({ group: degGroup || undefined, sph: degSph.trim() || undefined, cyl: degCyl.trim() || undefined })
+      .then((ids) => {
+        if (alive) setDegIds(ids)
+      })
+      .catch(console.error)
+    return () => {
+      alive = false
+    }
+  }, [kindTab, degGroup, degSph, degCyl])
+
   const filtered = useMemo(() => {
     const kw = q.trim().toLowerCase()
     let list = rows.filter((r) => {
+      const isTrong = (r.categoryGroup ?? '') === 'Tròng'
+      if (kindTab === 'trong' && !isTrong) return false
+      if (kindTab === 'gong' && isTrong) return false
       if (lowOnly && r.stock > threshold) return false
       if (companyFilter && String(r.supplierId) !== companyFilter) return false
       if (brandFilter && String(r.brandId) !== brandFilter) return false
       if (groupFilter && (r.categoryGroup ?? '') !== groupFilter) return false
+      if (materialFilter && (r.material ?? '') !== materialFilter) return false
+      if (kindTab === 'trong' && degIds && !degIds.includes(r.id)) return false
       const pr = PRICE_RANGES[priceRange]
       if (r.salePrice < pr.min || r.salePrice >= pr.max) return false
       if (!kw) return true
@@ -131,7 +166,12 @@ export default function Products(): JSX.Element {
     if (sort === 'price-asc') list = [...list].sort((a, b) => a.salePrice - b.salePrice)
     else if (sort === 'price-desc') list = [...list].sort((a, b) => b.salePrice - a.salePrice)
     return list
-  }, [rows, q, lowOnly, threshold, companyFilter, brandFilter, groupFilter, priceRange, sort])
+  }, [rows, q, lowOnly, threshold, companyFilter, brandFilter, groupFilter, materialFilter, priceRange, sort, kindTab, degIds])
+
+  const trongMaterials = useMemo(
+    () => Array.from(new Set(rows.filter((r) => r.categoryGroup === 'Tròng').map((r) => r.material).filter(Boolean))) as string[],
+    [rows]
+  )
 
   const lowCount = useMemo(() => rows.filter((r) => r.stock <= threshold).length, [rows, threshold])
   const brandOptions = useMemo(
@@ -151,6 +191,8 @@ export default function Products(): JSX.Element {
 
   function openEdit(r: ProductRow): void {
     setEditId(r.id)
+    setEditStock(r.stock)
+    setEditIsTrong((r.categoryGroup ?? '') === 'Tròng')
     setForm({
       ...EMPTY,
       name: r.name,
@@ -160,7 +202,8 @@ export default function Products(): JSX.Element {
       supplierId: r.supplierId ? String(r.supplierId) : '',
       gender: r.gender ?? '',
       costPrice: String(r.costPrice ?? 0),
-      salePrice: String(r.salePrice ?? 0)
+      salePrice: String(r.salePrice ?? 0),
+      quantity: String(r.stock ?? 0)
     })
     setOpen(true)
   }
@@ -171,6 +214,15 @@ export default function Products(): JSX.Element {
     try {
       if (editId) {
         await window.api.products.update(editId, toPayload(form))
+        // Sửa tồn (gọng): chênh lệch ghi vào Xuất kho dưới dạng phiếu điều chỉnh
+        if (!editIsTrong) {
+          const newQty = Number(form.quantity) || 0
+          if (newQty !== editStock) {
+            const r = await window.api.inventory.adjust({ productId: editId, newQty })
+            const d = r.delta ?? 0
+            if (d > 0) toast.notify(`Đã giảm tồn ${d} — hiện trong Xuất kho`, { type: 'info' })
+          }
+        }
         toast.success('Đã cập nhật sản phẩm', form.name)
       } else {
         await window.api.products.create(toPayload(form))
@@ -239,6 +291,14 @@ export default function Products(): JSX.Element {
       align: 'right',
       render: (r) => (
         <div className="flex justify-end gap-2">
+          {kindTab === 'trong' && (
+            <button
+              onClick={() => setLensProduct({ id: r.id, name: r.name, lensType: r.lensType })}
+              className="rounded-lg border border-accent-400/30 bg-accent-500/10 px-2.5 py-1 text-xs text-accent-300 hover:bg-accent-500/20"
+            >
+              Số độ
+            </button>
+          )}
           <button onClick={() => openEdit(r)} className="rounded-lg p-2 text-slate-300 hover:bg-white/10 hover:text-white">
             <Pencil className="h-4 w-4" />
           </button>
@@ -252,6 +312,34 @@ export default function Products(): JSX.Element {
 
   return (
     <div className="space-y-4">
+      <div className="inline-flex gap-1 rounded-xl glass p-1">
+        {(
+          [
+            ['gong', 'Gọng / Kính mát'],
+            ['trong', 'Tròng']
+          ] as ['gong' | 'trong', string][]
+        ).map(([k, label]) => (
+          <button
+            key={k}
+            onClick={() => {
+              setKindTab(k)
+              setCompanyFilter('')
+              setBrandFilter('')
+              setGroupFilter('')
+              setMaterialFilter('')
+              setDegGroup('')
+              setDegSph('')
+              setDegCyl('')
+            }}
+            className={`rounded-lg px-4 py-2 text-sm font-medium transition ${
+              kindTab === k ? 'bg-brand-500/25 text-white' : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
@@ -277,38 +365,78 @@ export default function Products(): JSX.Element {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <select
-          className="input w-48"
-          value={companyFilter}
-          onChange={(e) => {
-            setCompanyFilter(e.target.value)
-            setBrandFilter('')
-          }}
-        >
-          <option value="">Tất cả công ty</option>
-          {suppliers.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.is_official ? '★ ' : ''}
-              {s.name}
-            </option>
-          ))}
-        </select>
-        <select className="input w-44" value={brandFilter} onChange={(e) => setBrandFilter(e.target.value)}>
-          <option value="">Tất cả thương hiệu</option>
-          {brandOptions.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
-        </select>
-        <select className="input w-40" value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)}>
-          <option value="">Gọng &amp; Tròng</option>
-          {groups.map((g) => (
-            <option key={g} value={g}>
-              {g}
-            </option>
-          ))}
-        </select>
+        {kindTab === 'gong' ? (
+          <>
+            <select
+              className="input w-48"
+              value={companyFilter}
+              onChange={(e) => {
+                setCompanyFilter(e.target.value)
+                setBrandFilter('')
+              }}
+            >
+              <option value="">Tất cả công ty</option>
+              {suppliers
+                .filter((s) => s.id)
+                .map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.is_official ? '★ ' : ''}
+                    {s.name}
+                  </option>
+                ))}
+            </select>
+            <select className="input w-44" value={brandFilter} onChange={(e) => setBrandFilter(e.target.value)}>
+              <option value="">Tất cả thương hiệu</option>
+              {brandOptions.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+            <select className="input w-40" value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)}>
+              <option value="">Tất cả loại</option>
+              {groups
+                .filter((g) => g !== 'Tròng')
+                .map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+            </select>
+          </>
+        ) : (
+          <>
+            <select className="input w-52" value={materialFilter} onChange={(e) => setMaterialFilter(e.target.value)}>
+              <option value="">Tất cả chiết suất</option>
+              {trongMaterials.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+            <select className="input w-40" value={degGroup} onChange={(e) => setDegGroup(e.target.value)}>
+              <option value="">Mọi số độ</option>
+              <option value="can">Cận</option>
+              <option value="vien">Viễn</option>
+              <option value="can_loan">Cận loạn</option>
+              <option value="vien_loan">Viễn loạn</option>
+            </select>
+            <input
+              className="input w-32"
+              placeholder="SPH (-cận/+viễn)"
+              value={degSph}
+              onChange={(e) => setDegSph(e.target.value)}
+              title="Lọc theo độ Cận (âm) hoặc Viễn (dương) cụ thể"
+            />
+            <input
+              className="input w-28"
+              placeholder="Loạn (vd -1)"
+              value={degCyl}
+              onChange={(e) => setDegCyl(e.target.value)}
+              title="Lọc theo độ Loạn cụ thể (CYL)"
+            />
+          </>
+        )}
         <select className="input w-48" value={priceRange} onChange={(e) => setPriceRange(Number(e.target.value))}>
           {PRICE_RANGES.map((r, i) => (
             <option key={r.label} value={i}>
@@ -325,12 +453,16 @@ export default function Products(): JSX.Element {
           <option value="price-asc">Giá bán: thấp → cao</option>
           <option value="price-desc">Giá bán: cao → thấp</option>
         </select>
-        {(companyFilter || brandFilter || groupFilter || priceRange !== 0 || sort !== 'none') && (
+        {(companyFilter || brandFilter || groupFilter || materialFilter || degGroup || degSph || degCyl || priceRange !== 0 || sort !== 'none') && (
           <button
             onClick={() => {
               setCompanyFilter('')
               setBrandFilter('')
               setGroupFilter('')
+              setMaterialFilter('')
+              setDegGroup('')
+              setDegSph('')
+              setDegCyl('')
               setPriceRange(0)
               setSort('none')
             }}
@@ -447,6 +579,7 @@ export default function Products(): JSX.Element {
                 <input
                   className="input"
                   type="number"
+                  min={0}
                   value={form.quantity}
                   onChange={(e) => setForm({ ...form, quantity: e.target.value })}
                 />
@@ -456,11 +589,25 @@ export default function Products(): JSX.Element {
                 <input
                   className="input"
                   type="number"
+                  min={0}
                   value={form.minQuantity}
                   onChange={(e) => setForm({ ...form, minQuantity: e.target.value })}
                 />
               </div>
             </>
+          )}
+
+          {editId && !editIsTrong && (
+            <div>
+              <label className="label">Tồn kho</label>
+              <input
+                className="input"
+                type="number"
+                min={0}
+                value={form.quantity}
+                onChange={(e) => setForm({ ...form, quantity: e.target.value })}
+              />
+            </div>
           )}
 
           <div className="col-span-2">
@@ -472,12 +619,25 @@ export default function Products(): JSX.Element {
             />
           </div>
         </div>
-        {editId && (
+        {editId && !editIsTrong && (
           <p className="mt-3 text-xs text-slate-500">
-            * Sửa số lượng tồn sẽ thực hiện ở module Nhập kho / Kiểm kho (giai đoạn sau).
+            * Khi giảm tồn kho, phần chênh lệch sẽ tự xuất hiện trong mục <b>Xuất kho</b> (phiếu điều chỉnh).
           </p>
         )}
+        {editId && editIsTrong && (
+          <p className="mt-3 text-xs text-slate-500">* Tồn tròng quản lý theo số độ — bấm nút “Số độ” ở danh sách để chỉnh.</p>
+        )}
       </Modal>
+
+      {lensProduct && (
+        <LensStockModal
+          productId={lensProduct.id}
+          productName={lensProduct.name}
+          lensType={lensProduct.lensType}
+          onClose={() => setLensProduct(null)}
+          onChanged={load}
+        />
+      )}
     </div>
   )
 }

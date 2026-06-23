@@ -21,20 +21,23 @@ export default function Dashboard(): JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  function quick(days: number | 'month'): void {
+  function quick(kind: 'today' | 'week' | 'month' | 'year'): void {
     const today = new Date()
     const iso = (d: Date): string => d.toISOString().slice(0, 10)
-    let f: string
-    if (days === 'month') f = iso(new Date(today.getFullYear(), today.getMonth(), 1))
-    else {
-      const d = new Date(today)
-      d.setDate(d.getDate() - days + 1)
-      f = iso(d)
-    }
-    const t = iso(today)
-    setFrom(f)
-    setTo(t)
-    load(f, t)
+    let f: Date
+    if (kind === 'today') f = today
+    else if (kind === 'week') {
+      // tuần này: tính từ Thứ 2
+      f = new Date(today)
+      const dow = (today.getDay() + 6) % 7 // 0 = Thứ 2
+      f.setDate(f.getDate() - dow)
+    } else if (kind === 'month') f = new Date(today.getFullYear(), today.getMonth(), 1)
+    else f = new Date(today.getFullYear(), 0, 1)
+    const fs = iso(f)
+    const ts = iso(today)
+    setFrom(fs)
+    setTo(ts)
+    load(fs, ts)
   }
 
   const s = stats
@@ -57,9 +60,10 @@ export default function Dashboard(): JSX.Element {
         </button>
         <div className="ml-auto flex gap-1.5">
           {[
-            ['7 ngày', () => quick(7)],
-            ['30 ngày', () => quick(30)],
-            ['Tháng này', () => quick('month')]
+            ['Hôm nay', () => quick('today')],
+            ['Tuần này', () => quick('week')],
+            ['Tháng này', () => quick('month')],
+            ['Năm nay', () => quick('year')]
           ].map(([l, fn]) => (
             <button
               key={l as string}

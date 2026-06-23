@@ -4,7 +4,7 @@ import { rawDb } from '../db'
 export function registerVariants(): void {
   // Danh sách biến thể để chọn nhanh; lọc theo công ty (supplierId) và/hoặc từ khóa.
   ipcMain.handle('variants:pickList', (_e, opts) => {
-    const o = (opts ?? {}) as { keyword?: string; supplierId?: number | null; group?: string | null }
+    const o = (opts ?? {}) as { keyword?: string; supplierId?: number | null; group?: string | null; kind?: string | null }
     const where: string[] = []
     const params: unknown[] = []
     if (o.supplierId) {
@@ -15,6 +15,19 @@ export function registerVariants(): void {
       where.push('c.group_name = ?')
       params.push(o.group)
     }
+    // kind: 'trong' = chỉ tròng; 'gong' = mọi thứ trừ tròng
+    if (o.kind === 'trong') where.push("c.group_name = 'Tròng'")
+    else if (o.kind === 'gong') where.push("IFNULL(c.group_name,'') <> 'Tròng'")
+    // lọc tròng theo số độ cận (chỉ hiện loại tròng còn hàng ở độ đó)
+    const oo = o as { sphHas?: string | null; cylHas?: string | null }
+    if (oo.sphHas) {
+      where.push('EXISTS (SELECT 1 FROM lens_stock ls WHERE ls.product_id = p.id AND ls.sph = ? AND ls.quantity > 0)')
+      params.push(String(oo.sphHas))
+    }
+    if (oo.cylHas) {
+      where.push('EXISTS (SELECT 1 FROM lens_stock ls2 WHERE ls2.product_id = p.id AND ls2.cyl = ? AND ls2.quantity > 0)')
+      params.push(String(oo.cylHas))
+    }
     if (o.keyword && String(o.keyword).trim()) {
       const kw = `%${String(o.keyword).trim()}%`
       where.push('(p.name LIKE ? OR p.sku LIKE ? OR v.sku LIKE ? OR b.name LIKE ?)')
@@ -23,7 +36,8 @@ export function registerVariants(): void {
     const sql = `
       SELECT v.id AS variantId, p.id AS productId, p.name AS name,
              COALESCE(v.sku, p.sku) AS sku, v.color, v.size,
-             b.name AS brandName, c.name AS categoryName, s.name AS supplierName,
+             b.name AS brandName, c.name AS categoryName, c.group_name AS categoryGroup, s.name AS supplierName,
+             p.lens_type AS lensType,
              p.cost_price AS costPrice, p.sale_price AS salePrice,
              COALESCE(i.quantity, 0) AS stock
       FROM variants v

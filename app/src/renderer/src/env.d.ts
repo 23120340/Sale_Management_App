@@ -23,12 +23,21 @@ interface CategoryRow {
   group_name: string | null
 }
 
+interface LensStockRow {
+  sph: string
+  cyl: string
+  add_power: string
+  eye: string
+  quantity: number
+}
+
 interface ProductRow {
   id: number
   sku: string | null
   name: string
   material: string | null
   gender: string | null
+  lensType: string | null
   costPrice: number
   salePrice: number
   status: string
@@ -62,7 +71,9 @@ interface VariantPick {
   size: string | null
   brandName: string | null
   categoryName: string | null
+  categoryGroup: string | null
   supplierName: string | null
+  lensType: string | null
   costPrice: number
   salePrice: number
   stock: number
@@ -91,6 +102,27 @@ interface SaleRow {
   customerName: string | null
   customerPhone: string | null
   qty: number
+}
+
+interface SoldItemRow {
+  id: number
+  code: string | null
+  date: string | null
+  source: string | null
+  sku: string | null
+  lineType: string | null
+  qty: number
+  unitPrice: number
+  amount: number
+  sph: string | null
+  cyl: string | null
+  addPower: string | null
+  eye: string | null
+  productName: string | null
+  brandName: string | null
+  supplierName: string | null
+  categoryGroup: string | null
+  customerName: string | null
 }
 
 interface DashboardStats {
@@ -164,8 +196,11 @@ interface Window {
       update: (id: number, d: Record<string, unknown>) => Promise<ProductRow>
       remove: (id: number) => Promise<{ ok: boolean }>
     }
+    inventory: {
+      adjust: (args: { productId: number; newQty: number }) => Promise<{ ok: boolean; delta?: number }>
+    }
     variants: {
-      pickList: (opts?: { keyword?: string; supplierId?: number | null; group?: string | null }) => Promise<VariantPick[]>
+      pickList: (opts?: { keyword?: string; supplierId?: number | null; group?: string | null; kind?: string | null; sphHas?: string | null; cylHas?: string | null }) => Promise<VariantPick[]>
       companies: () => Promise<CompanyRow[]>
     }
     stockIn: {
@@ -174,17 +209,24 @@ interface Window {
     }
     sales: {
       list: (opts?: { source?: string; from?: string; to?: string; limit?: number }) => Promise<SaleRow[]>
+      items: (opts?: { kind?: string; from?: string; to?: string; source?: string; limit?: number }) => Promise<SoldItemRow[]>
       get: (id: number) => Promise<{ invoice: any; items: any[]; prescription: any }>
       create: (d: Record<string, unknown>) => Promise<{ id: number; code: string; finalTotal: number }>
       setDelivered: (id: number, delivered: boolean) => Promise<{ ok: boolean }>
       undelivered: () => Promise<UndeliveredRow[]>
     }
     reports: {
-      summary: (opts?: { from?: string; to?: string; companyId?: number | null }) => Promise<ReportSummary>
+      summary: (opts?: { from?: string; to?: string; companyId?: number | null; kind?: string | null }) => Promise<ReportSummary>
     }
     settings: {
       all: () => Promise<Record<string, string>>
       set: (key: string, value: string) => Promise<{ ok: boolean }>
+    }
+    lens: {
+      byProduct: (productId: number) => Promise<LensStockRow[]>
+      addStock: (args: { productId: number; sph: string; cyl?: string; addPower?: string; eye?: string; delta: number }) => Promise<{ ok: boolean }>
+      setStock: (args: { productId: number; sph: string; cyl?: string; addPower?: string; eye?: string; qty: number }) => Promise<{ ok: boolean }>
+      matchProducts: (opts: { group?: string; sph?: string; cyl?: string }) => Promise<number[]>
     }
     customers: {
       list: (keyword?: string) => Promise<CustomerRow[]>
@@ -220,6 +262,11 @@ interface Window {
         lowStock: number
         recentSales: { code: string | null; finalTotal: number; date: string | null; customerName: string | null }[]
       }>
+      exportExcel: (payload: {
+        defaultName?: string
+        sheets: { name: string; rows: Record<string, unknown>[] }[]
+      }) => Promise<{ ok: boolean; path?: string }>
+      resetData: () => Promise<{ ok: boolean }>
     }
   }
 }

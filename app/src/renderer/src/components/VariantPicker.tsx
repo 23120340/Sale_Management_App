@@ -5,21 +5,26 @@ import { formatVND, formatNumber } from '../lib/format'
 interface Props {
   onPick: (v: VariantPick) => void
   placeholder?: string
-  group?: string | null
+  kind?: 'gong' | 'trong'
 }
 
-export default function VariantPicker({ onPick, placeholder = 'Tìm theo tên / mã...', group }: Props): JSX.Element {
+export default function VariantPicker({ onPick, placeholder = 'Tìm theo tên / mã...', kind }: Props): JSX.Element {
   const [companies, setCompanies] = useState<CompanyRow[]>([])
   const [supplierId, setSupplierId] = useState<string>('')
   const [q, setQ] = useState('')
+  const [sphHas, setSphHas] = useState('')
+  const [cylHas, setCylHas] = useState('')
   const [results, setResults] = useState<VariantPick[]>([])
   const [loading, setLoading] = useState(false)
 
-  useEffect(() => {
-    window.api.variants.companies().then(setCompanies).catch(console.error)
-  }, [])
+  const isTrong = kind === 'trong'
 
-  const active = supplierId !== '' || q.trim() !== '' || !!group
+  useEffect(() => {
+    if (!isTrong) window.api.variants.companies().then(setCompanies).catch(console.error)
+  }, [isTrong])
+
+  // Tròng: hiện sẵn danh sách (không cần chọn công ty). Gọng: cần chọn công ty hoặc gõ tìm.
+  const active = isTrong || supplierId !== '' || q.trim() !== ''
 
   useEffect(() => {
     if (!active) {
@@ -30,35 +35,51 @@ export default function VariantPicker({ onPick, placeholder = 'Tìm theo tên / 
     const t = setTimeout(async () => {
       const list = await window.api.variants.pickList({
         keyword: q,
-        supplierId: supplierId ? Number(supplierId) : null,
-        group: group ?? null
+        supplierId: isTrong ? null : supplierId ? Number(supplierId) : null,
+        kind: kind ?? null,
+        sphHas: isTrong && sphHas.trim() ? sphHas.trim() : null,
+        cylHas: isTrong && cylHas.trim() ? cylHas.trim() : null
       })
       setResults(list)
       setLoading(false)
     }, 200)
     return () => clearTimeout(t)
-  }, [q, supplierId, group, active])
+  }, [q, supplierId, kind, active, isTrong, sphHas, cylHas])
 
   return (
     <div className="space-y-2">
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <div className="relative">
-          <Building2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-          <select className="input pl-9" value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
-            <option value="">— Tất cả công ty —</option>
-            {companies.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.isOfficial ? '★ ' : ''}
-                {c.name} ({formatNumber(c.stock)})
-              </option>
-            ))}
-          </select>
-        </div>
+      <div className={`grid grid-cols-1 gap-2 ${isTrong ? '' : 'sm:grid-cols-2'}`}>
+        {!isTrong && (
+          <div className="relative">
+            <Building2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <select className="input pl-9" value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
+              <option value="">— Tất cả công ty —</option>
+              {companies.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.isOfficial ? '★ ' : ''}
+                  {c.name} ({formatNumber(c.stock)})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
           <input className="input pl-9" placeholder={placeholder} value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
       </div>
+      {isTrong && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-slate-400">Lọc theo độ còn hàng:</span>
+          <input className="input h-9 w-28 py-1" placeholder="Cận (vd -2.5)" value={sphHas} onChange={(e) => setSphHas(e.target.value)} />
+          <input className="input h-9 w-28 py-1" placeholder="Loạn (vd -0.5)" value={cylHas} onChange={(e) => setCylHas(e.target.value)} />
+          {(sphHas || cylHas) && (
+            <button onClick={() => { setSphHas(''); setCylHas('') }} className="text-xs text-slate-400 hover:text-white">
+              Xóa
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="max-h-72 overflow-y-auto rounded-xl border border-white/10 bg-ink-900">
         {!active ? (
@@ -77,7 +98,7 @@ export default function VariantPicker({ onPick, placeholder = 'Tìm theo tên / 
               <span className="min-w-0">
                 <span className="block truncate font-medium text-white">{v.name}</span>
                 <span className="block truncate text-xs text-slate-400">
-                  {[v.sku, v.brandName, v.supplierName].filter(Boolean).join(' · ') || '—'}
+                  {[v.sku, v.brandName, isTrong ? null : v.supplierName].filter(Boolean).join(' · ') || '—'}
                 </span>
               </span>
               <span className="shrink-0 text-right">

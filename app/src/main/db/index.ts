@@ -33,6 +33,17 @@ function migrate(sqlite: Database.Database): void {
   add('invoices', 'delivered', 'delivered INTEGER NOT NULL DEFAULT 1')
   add('invoices', 'source', 'source TEXT')
   add('invoices', 'supplier_id', 'supplier_id INTEGER REFERENCES suppliers(id)')
+  add('invoice_items', 'sph', 'sph TEXT')
+  add('invoice_items', 'cyl', 'cyl TEXT')
+  add('invoice_items', 'add_power', 'add_power TEXT')
+  add('invoice_items', 'eye', 'eye TEXT')
+  add('products', 'lens_type', 'lens_type TEXT')
+  // Đa tròng / hai tròng: tồn theo Cận (sph) + ADD (add_power) + mắt (eye L/R)
+  add('lens_stock', 'add_power', "add_power TEXT NOT NULL DEFAULT ''")
+  add('lens_stock', 'eye', "eye TEXT NOT NULL DEFAULT ''")
+  // Khóa duy nhất phải gồm cả add_power + eye (nếu không, đa tròng cùng Cận sẽ đụng nhau)
+  sqlite.exec('DROP INDEX IF EXISTS idx_lens_stock_key')
+  sqlite.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_lens_stock_key ON lens_stock(product_id, sph, cyl, add_power, eye)')
 }
 
 /** Drizzle instance (truy vấn có kiểu). */
