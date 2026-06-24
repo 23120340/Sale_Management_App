@@ -11,6 +11,7 @@ interface SearchData {
 interface Notif {
   undelivered: number
   lowStock: number
+  lowStockThreshold?: number
   recentSales: { code: string | null; finalTotal: number; date: string | null; customerName: string | null }[]
 }
 
@@ -151,7 +152,7 @@ export default function Topbar(): JSX.Element {
                 className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm hover:bg-white/5"
               >
                 <AlertTriangle className="h-4 w-4 text-rose-300" />
-                <span className="flex-1 text-slate-200">Sản phẩm sắp hết (≤1)</span>
+                <span className="flex-1 text-slate-200">Sản phẩm sắp hết (≤{notif?.lowStockThreshold ?? 1})</span>
                 <span className="font-semibold text-white">{notif?.lowStock ?? 0}</span>
               </button>
               <p className="px-2 pb-1 pt-3 text-xs uppercase tracking-wide text-slate-500">Đơn mới nhất</p>

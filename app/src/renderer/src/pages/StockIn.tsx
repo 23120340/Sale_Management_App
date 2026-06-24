@@ -3,8 +3,9 @@ import { Trash2, Save, PackagePlus, Pencil, RotateCcw, PlusCircle } from 'lucide
 import DataTable, { type Column } from '../components/DataTable'
 import VariantPicker from '../components/VariantPicker'
 import LensStockModal from '../components/LensStockModal'
+import MoneyInput from '../components/MoneyInput'
 import { useToast } from '../components/Toast'
-import { formatVND, formatNumber, formatDate } from '../lib/format'
+import { formatVND, formatNumber, formatDate, localISO } from '../lib/format'
 
 interface Line {
   variantId: number
@@ -29,7 +30,7 @@ type NewForm = {
 }
 const NEW_EMPTY: NewForm = { name: '', sku: '', brandId: '', categoryId: '', gender: '', cost: '', sale: '', quantity: '1', lensType: 'single' }
 
-const today = (): string => new Date().toISOString().slice(0, 10)
+const today = (): string => localISO()
 
 export default function StockIn(): JSX.Element {
   const toast = useToast()
@@ -331,11 +332,11 @@ export default function StockIn(): JSX.Element {
               )}
               <div>
                 <label className="label">Giá nhập (₫)</label>
-                <input className="input" type="number" value={newForm.cost} onChange={(e) => setNewForm({ ...newForm, cost: e.target.value })} />
+                <MoneyInput className="input" value={newForm.cost} onValue={(n) => setNewForm({ ...newForm, cost: String(n) })} />
               </div>
               <div>
                 <label className="label">Giá bán (₫)</label>
-                <input className="input" type="number" value={newForm.sale} onChange={(e) => setNewForm({ ...newForm, sale: e.target.value })} />
+                <MoneyInput className="input" value={newForm.sale} onValue={(n) => setNewForm({ ...newForm, sale: String(n) })} />
               </div>
               <div>
                 <label className="label">{kind === 'trong' ? 'Số lượng nhập (mục tiêu theo độ)' : 'Số lượng nhập'}</label>
@@ -395,12 +396,11 @@ export default function StockIn(): JSX.Element {
                   <span className="text-[10px] uppercase text-slate-500">Giá nhập</span>
                   {l.customPrice ? (
                     <div className="flex items-center gap-1">
-                      <input
+                      <MoneyInput
                         className="input h-9 w-28 py-1 text-right"
-                        type="number"
                         autoFocus
                         value={l.costPrice}
-                        onChange={(e) => patch(l.variantId, { costPrice: Number(e.target.value) })}
+                        onValue={(n) => patch(l.variantId, { costPrice: n })}
                         title="Giá nhập (tùy chỉnh)"
                       />
                       {l.refPrice > 0 && (

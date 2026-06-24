@@ -4,6 +4,7 @@ import { Plus, Pencil, Trash2, Search, AlertTriangle } from 'lucide-react'
 import DataTable, { type Column } from '../components/DataTable'
 import Modal from '../components/Modal'
 import LensStockModal from '../components/LensStockModal'
+import MoneyInput from '../components/MoneyInput'
 import { useToast } from '../components/Toast'
 import { formatNumber, formatVND } from '../lib/format'
 
@@ -236,6 +237,7 @@ export default function Products(): JSX.Element {
   }
 
   async function remove(r: ProductRow): Promise<void> {
+    if (!window.confirm(`Xóa sản phẩm "${r.name}"? Bạn có thể hoàn tác ngay sau đó.`)) return
     await window.api.products.remove(r.id)
     await load()
     toast.notify(`Đã xóa "${r.name}"`, {
@@ -547,21 +549,11 @@ export default function Products(): JSX.Element {
           </div>
           <div>
             <label className="label">Giá nhập (₫)</label>
-            <input
-              className="input"
-              type="number"
-              value={form.costPrice}
-              onChange={(e) => setForm({ ...form, costPrice: e.target.value })}
-            />
+            <MoneyInput className="input" value={form.costPrice} onValue={(n) => setForm({ ...form, costPrice: String(n) })} />
           </div>
           <div>
             <label className="label">Giá bán (₫)</label>
-            <input
-              className="input"
-              type="number"
-              value={form.salePrice}
-              onChange={(e) => setForm({ ...form, salePrice: e.target.value })}
-            />
+            <MoneyInput className="input" value={form.salePrice} onValue={(n) => setForm({ ...form, salePrice: String(n) })} />
           </div>
 
           {!editId && (

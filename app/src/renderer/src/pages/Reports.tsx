@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { TrendingUp, Receipt, Package, Trophy, PackageX, Building2, BarChart3 } from 'lucide-react'
-import { formatVND, formatNumber } from '../lib/format'
+import { formatVND, formatNumber, localISO } from '../lib/format'
 
 const SOURCE_LABEL: Record<string, string> = {
   pos: 'Bán tại quầy',
@@ -51,17 +51,17 @@ export default function Reports(): JSX.Element {
     window.api.variants.companies().then(setCompanies).catch(console.error)
   }, [])
 
-  // Tự tải lại khi đổi công ty / loại (hoặc lần đầu)
+  // Tự tải lại khi đổi công ty / loại / khoảng ngày (gồm các nút lọc nhanh)
   useEffect(() => {
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [companyId, kind])
+  }, [companyId, kind, from, to])
 
   const isTrong = kind === 'trong'
 
   function quick(days: number | 'month' | 'all'): void {
     const today = new Date()
-    const iso = (d: Date): string => d.toISOString().slice(0, 10)
+    const iso = (d: Date): string => localISO(d)
     if (days === 'all') {
       setFrom('')
       setTo('')

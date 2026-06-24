@@ -4,7 +4,7 @@ import DataTable, { type Column } from './DataTable'
 import Modal from './Modal'
 import Receipt from './Receipt'
 import { useToast } from './Toast'
-import { formatVND, formatNumber, formatDate } from '../lib/format'
+import { formatVND, formatNumber, formatDate, localISO } from '../lib/format'
 
 const SOURCE_BADGE: Record<string, { label: string; cls: string }> = {
   pos: { label: 'Tại quầy', cls: 'bg-brand-500/20 text-brand-100' },
@@ -125,7 +125,7 @@ export default function SalesHistory(): JSX.Element {
               key={k}
               onClick={() => {
                 const t = new Date()
-                const iso = (d: Date): string => d.toISOString().slice(0, 10)
+                const iso = (d: Date): string => localISO(d)
                 if (k === 'all') {
                   setFrom('')
                   setTo('')

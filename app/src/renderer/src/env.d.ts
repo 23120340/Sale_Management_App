@@ -211,7 +211,7 @@ interface Window {
       list: (opts?: { source?: string; from?: string; to?: string; limit?: number }) => Promise<SaleRow[]>
       items: (opts?: { kind?: string; from?: string; to?: string; source?: string; limit?: number }) => Promise<SoldItemRow[]>
       get: (id: number) => Promise<{ invoice: any; items: any[]; prescription: any }>
-      create: (d: Record<string, unknown>) => Promise<{ id: number; code: string; finalTotal: number }>
+      create: (d: Record<string, unknown>) => Promise<{ id: number; code: string; finalTotal: number } | { error: string }>
       setDelivered: (id: number, delivered: boolean) => Promise<{ ok: boolean }>
       undelivered: () => Promise<UndeliveredRow[]>
     }
@@ -260,6 +260,7 @@ interface Window {
       notifications: () => Promise<{
         undelivered: number
         lowStock: number
+        lowStockThreshold: number
         recentSales: { code: string | null; finalTotal: number; date: string | null; customerName: string | null }[]
       }>
       exportExcel: (payload: {

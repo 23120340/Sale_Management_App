@@ -61,14 +61,21 @@ export function registerSystem(): void {
   // Reset toàn bộ dữ liệu nghiệp vụ (giữ lại cài đặt). Người dùng nhập dữ liệu mới sau đó.
   ipcMain.handle('data:reset', () => {
     const db = rawDb()
-    db.exec(`
-      DELETE FROM invoice_items; DELETE FROM prescriptions; DELETE FROM invoices;
-      DELETE FROM customers; DELETE FROM stock_in_items; DELETE FROM stock_in;
-      DELETE FROM supplier_debts; DELETE FROM lens_stock; DELETE FROM inventory;
-      DELETE FROM variants; DELETE FROM products; DELETE FROM brands; DELETE FROM suppliers;
-    `)
-    db.exec("DELETE FROM sqlite_sequence WHERE name NOT IN ('settings')")
-    return { ok: true }
+    const run = db.transaction(() => {
+      db.exec(`
+        DELETE FROM invoice_items; DELETE FROM prescriptions; DELETE FROM invoices;
+        DELETE FROM customers; DELETE FROM stock_in_items; DELETE FROM stock_in;
+        DELETE FROM supplier_debts; DELETE FROM lens_stock; DELETE FROM inventory;
+        DELETE FROM variants; DELETE FROM products; DELETE FROM brands; DELETE FROM suppliers;
+      `)
+      db.exec("DELETE FROM sqlite_sequence WHERE name NOT IN ('settings')")
+    })
+    try {
+      run()
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, error: String(err instanceof Error ? err.message : err) }
+    }
   })
 
   // Tìm kiếm toàn cục: sản phẩm + khách hàng
@@ -94,8 +101,11 @@ export function registerSystem(): void {
   ipcMain.handle('notifications:recent', () => {
     const db = rawDb()
     const undelivered = (db.prepare("SELECT COUNT(*) c FROM invoices WHERE delivered=0").get() as { c: number }).c
+    // Ngưỡng "sắp hết hàng" lấy từ Cài đặt (mặc định 1) cho khớp trang Sản phẩm
+    const thr =
+      Number((db.prepare("SELECT value FROM settings WHERE key='lowStockThreshold'").get() as { value?: string } | undefined)?.value) || 1
     const lowStock = (
-      db.prepare('SELECT COUNT(*) c FROM inventory WHERE quantity <= 1').get() as { c: number }
+      db.prepare('SELECT COUNT(*) c FROM inventory WHERE quantity <= ?').get(thr) as { c: number }
     ).c
     const recentSales = db
       .prepare(
@@ -104,7 +114,7 @@ export function registerSystem(): void {
          WHERE inv.source='pos' ORDER BY inv.id DESC LIMIT 5`
       )
       .all()
-    return { undelivered, lowStock, recentSales }
+    return { undelivered, lowStock, lowStockThreshold: thr, recentSales }
   })
 
   ipcMain.handle('system:userDataPath', () => app.getPath('userData'))

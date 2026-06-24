@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Boxes, Users, Wallet, TrendingUp, Receipt, Calendar } from 'lucide-react'
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import StatCard from '../components/StatCard'
-import { formatNumber, formatVND } from '../lib/format'
+import { formatNumber, formatVND, localISO } from '../lib/format'
 
 export default function Dashboard(): JSX.Element {
   const [stats, setStats] = useState<DashboardStats | null>(null)
@@ -23,7 +23,7 @@ export default function Dashboard(): JSX.Element {
 
   function quick(kind: 'today' | 'week' | 'month' | 'year'): void {
     const today = new Date()
-    const iso = (d: Date): string => d.toISOString().slice(0, 10)
+    const iso = (d: Date): string => localISO(d)
     let f: Date
     if (kind === 'today') f = today
     else if (kind === 'week') {

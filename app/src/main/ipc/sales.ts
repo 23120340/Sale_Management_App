@@ -1,5 +1,6 @@
 import { ipcMain } from 'electron'
 import { rawDb } from '../db'
+import { resyncTrongInventory } from '../lib/lens'
 
 function hasPrescription(rx: Record<string, unknown> | undefined | null): boolean {
   if (!rx) return false
@@ -92,19 +93,24 @@ export function registerSales(): void {
         `INSERT INTO invoice_items (invoice_id, variant_id, line_type, quantity, unit_price, amount, sph, cyl, add_power, eye, prescription_id)
          VALUES (@invoiceId, @variantId, @lineType, @quantity, @unitPrice, @amount, @sph, @cyl, @addPower, @eye, @prescriptionId)`
       )
-      const updInv = db.prepare('UPDATE inventory SET quantity = quantity - ? WHERE variant_id = ?')
-      // Đơn tròng: trừ theo Cận/Loạn
+      // Gọng/kính mát: trừ thẳng inventory (không cho âm)
+      const updInv = db.prepare('UPDATE inventory SET quantity = MAX(0, quantity - ?) WHERE variant_id = ?')
+      // Đơn tròng: trừ theo Cận/Loạn (khớp theo trị số, không cho âm)
       const lensDec = db.prepare(
-        `UPDATE lens_stock SET quantity = quantity - @qty
+        `UPDATE lens_stock SET quantity = MAX(0, quantity - @qty)
          WHERE product_id = (SELECT product_id FROM variants WHERE id = @variantId)
-           AND sph = @sph AND cyl = @cyl AND add_power = '' AND eye = ''`
+           AND add_power = '' AND eye = ''
+           AND CAST(sph AS REAL) = CAST(@sph AS REAL) AND CAST(cyl AS REAL) = CAST(@cyl AS REAL)`
       )
       // Đa/hai tròng: trừ theo Cận × ADD × mắt (mỗi mắt là 1 miếng riêng)
       const lensDecMulti = db.prepare(
-        `UPDATE lens_stock SET quantity = quantity - @qty
+        `UPDATE lens_stock SET quantity = MAX(0, quantity - @qty)
          WHERE product_id = (SELECT product_id FROM variants WHERE id = @variantId)
-           AND sph = @sph AND add_power = @addPower AND eye = @eye AND cyl = ''`
+           AND cyl = '' AND eye = @eye
+           AND CAST(sph AS REAL) = CAST(@sph AS REAL) AND CAST(add_power AS REAL) = CAST(@addPower AS REAL)`
       )
+      const getPid = db.prepare('SELECT product_id AS pid FROM variants WHERE id = ?')
+      const trongProducts = new Set<number>()
       const rx = (p.prescription ?? {}) as Record<string, unknown>
       for (const it of items) {
         const qty = Number(it.quantity) || 0
@@ -139,13 +145,21 @@ export function registerSales(): void {
           eye: isMulti ? eye : null,
           prescriptionId: isTrong ? prescriptionId : null
         })
-        if (it.variantId) updInv.run(qty, it.variantId)
-        // Trừ tồn theo số độ cho tròng
-        if (isTrong && it.variantId && sph != null) {
-          if (isMulti) lensDecMulti.run({ qty, variantId: it.variantId, sph, addPower, eye })
-          else if (cyl != null) lensDec.run({ qty, variantId: it.variantId, sph, cyl })
+        if (!it.variantId) continue
+        if (isTrong) {
+          // Trừ tồn theo số độ; tồn loại tròng sẽ được resync = SUM(lens_stock) sau vòng lặp
+          if (sph != null) {
+            if (isMulti) lensDecMulti.run({ qty, variantId: it.variantId, sph, addPower, eye })
+            else if (cyl != null) lensDec.run({ qty, variantId: it.variantId, sph, cyl })
+          }
+          const pid = getPid.get(it.variantId) as { pid: number } | undefined
+          if (pid) trongProducts.add(pid.pid)
+        } else {
+          updInv.run(qty, it.variantId)
         }
       }
+      // Đồng bộ lại tồn cho các loại tròng đã bán (inventory = SUM(lens_stock))
+      for (const pid of trongProducts) resyncTrongInventory(db, pid)
 
       // 6) Cộng điểm tích lũy (1 điểm / 10.000đ)
       if (customerId) {
@@ -157,7 +171,11 @@ export function registerSales(): void {
 
       return { id: invoiceId, code, finalTotal }
     })
-    return run(d)
+    try {
+      return run(d)
+    } catch (err) {
+      return { error: String(err instanceof Error ? err.message : err) }
+    }
   })
 
   // Chi tiết từng sản phẩm đã bán (xuất kho) — giống file Excel, lọc theo gọng/tròng

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Trash2, CreditCard, UserPlus, Search, Glasses, Eye, Printer, ShoppingCart, ShoppingBag, Wallet } from 'lucide-react'
 import VariantPicker from '../components/VariantPicker'
+import MoneyInput from '../components/MoneyInput'
 import Modal from '../components/Modal'
 import CardTitle from '../components/CardTitle'
 import Receipt from '../components/Receipt'
 import { useToast } from '../components/Toast'
-import { formatVND, formatNumber } from '../lib/format'
+import { formatVND, formatNumber, localISO } from '../lib/format'
 
 type LineType = 'Gọng' | 'Tròng' | 'Kính mát' | 'Khác'
 const LINE_TYPES: LineType[] = ['Gọng', 'Tròng', 'Kính mát', 'Khác']
@@ -47,6 +48,19 @@ function fmtPow(s: string): string {
   if (isNaN(n)) return s
   if (n === 0) return '0'
   return (n > 0 ? '+' : '-') + Math.abs(n).toFixed(2)
+}
+
+/** Tồn còn lại theo ĐỘ đang chọn của 1 dòng (cảnh báo bán quá). */
+function availFor(l: CartLine): number {
+  if (!l.isTrong) return l.stock
+  const lens = l.lens || []
+  if (l.isMulti) {
+    const lq = l.sellL ? (lens.find((d) => d.eye === 'L' && d.sph === l.sphL && d.add_power === l.addL)?.quantity ?? 0) : Infinity
+    const rq = l.sellR ? (lens.find((d) => d.eye === 'R' && d.sph === l.sphR && d.add_power === l.addR)?.quantity ?? 0) : Infinity
+    const m = Math.min(lq, rq)
+    return Number.isFinite(m) ? m : 0
+  }
+  return lens.length ? (lens.find((d) => d.sph === l.sph && d.cyl === l.cyl)?.quantity ?? 0) : l.stock
 }
 
 /** Thành tiền 1 dòng (đa tròng = số mắt bán × nửa giá cặp × số bộ) */
@@ -286,13 +300,14 @@ export default function Sales(): JSX.Element {
 
   async function checkout(): Promise<void> {
     if (cart.length === 0) return
+    const wasDelivered = delivered
     setSaving(true)
     try {
       const res = await window.api.sales.create({
         customerId: custId,
         customerName: custName,
         customerPhone: custPhone,
-        date: new Date().toISOString().slice(0, 10),
+        date: localISO(),
         discount,
         paid: finalTotal,
         paymentMethod: payment,
@@ -338,10 +353,16 @@ export default function Sales(): JSX.Element {
           ]
         })
       })
+      if ('error' in res) {
+        toast.error('Tạo hóa đơn thất bại', res.error)
+        return
+      }
       const full = await window.api.sales.get(res.id)
       setReceipt(full as { invoice: any; items: any[]; prescription: any })
       resetAll()
-      toast.success(`Đã tạo hóa đơn ${res.code}`, `${formatVND(res.finalTotal)}${delivered ? '' : ' · Chưa giao kính'}`)
+      toast.success(`Đã tạo hóa đơn ${res.code}`, `${formatVND(res.finalTotal)}${wasDelivered ? '' : ' · Chưa giao kính'}`)
+    } catch (err) {
+      toast.error('Lỗi khi thanh toán', String(err instanceof Error ? err.message : err))
     } finally {
       setSaving(false)
     }
@@ -431,18 +452,18 @@ export default function Sales(): JSX.Element {
                       min={1}
                       value={l.quantity}
                       onChange={(e) => {
-                        const q = Number(e.target.value)
-                        if (l.variantId && q > l.stock)
-                          toast.error('Vượt tồn kho', `Còn ${formatNumber(l.stock)} cái — tồn sẽ bị âm`)
+                        const q = Math.max(1, Math.floor(Number(e.target.value) || 1))
+                        const avail = availFor(l)
+                        if (l.variantId && q > avail)
+                          toast.error('Vượt tồn theo độ', `Độ đang chọn chỉ còn ${formatNumber(avail)} ${l.isMulti ? 'cặp' : 'cái'}`)
                         patch(l.variantId, { quantity: q })
                       }}
                     />
                     <span className="text-slate-500">×</span>
-                    <input
+                    <MoneyInput
                       className="input h-9 w-32 py-1 text-right"
-                      type="number"
                       value={l.unitPrice}
-                      onChange={(e) => patch(l.variantId, { unitPrice: Number(e.target.value) })}
+                      onValue={(n) => patch(l.variantId, { unitPrice: n })}
                     />
                     <span className="ml-auto text-sm font-semibold text-brand-200">{formatVND(lineTotal(l))}</span>
                   </div>
@@ -554,11 +575,10 @@ export default function Sales(): JSX.Element {
             </div>
             <div className="flex items-center justify-between">
               <span className="text-slate-300">Giảm giá</span>
-              <input
+              <MoneyInput
                 className="input h-9 w-36 py-1 text-right"
-                type="number"
                 value={discount}
-                onChange={(e) => setDiscount(Number(e.target.value) || 0)}
+                onValue={(n) => setDiscount(n)}
               />
             </div>
             <div className="flex items-center justify-between">

@@ -81,6 +81,7 @@ export default function Customers(): JSX.Element {
   }
 
   async function remove(r: CustomerRow): Promise<void> {
+    if (!window.confirm(`Xóa khách hàng "${r.name}"? Bạn có thể hoàn tác ngay sau đó.`)) return
     await window.api.customers.remove(r.id)
     await load(q)
     toast.notify(`Đã xóa "${r.name}"`, {

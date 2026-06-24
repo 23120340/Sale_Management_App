@@ -3,7 +3,7 @@ import { Boxes, Receipt, Download } from 'lucide-react'
 import DataTable, { type Column } from '../components/DataTable'
 import SalesHistory from '../components/SalesHistory'
 import { useToast } from '../components/Toast'
-import { formatVND, formatNumber, formatDate } from '../lib/format'
+import { formatVND, formatNumber, formatDate, localISO } from '../lib/format'
 
 const SOURCE_LABEL: Record<string, string> = {
   pos: 'Tại quầy',
@@ -20,7 +20,7 @@ function degText(r: SoldItemRow): string {
 }
 
 function iso(d: Date): string {
-  return d.toISOString().slice(0, 10)
+  return localISO(d)
 }
 
 function SoldItems(): JSX.Element {

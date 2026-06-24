@@ -1,22 +1,11 @@
 import { ipcMain } from 'electron'
 import { rawDb } from '../db'
 import { logStockOutAdjustment } from '../lib/adjust'
+import { resyncTrongInventory } from '../lib/lens'
 
 function fmtDeg(sph: string, cyl: string, addPower: string, eye: string): string {
   if (addPower) return `Cận ${sph} · ADD ${addPower}${eye ? ` (${eye})` : ''}`
   return `Cận ${sph} / Loạn ${cyl || '0'}`
-}
-
-function resyncTrongInventory(productId: number): void {
-  const db = rawDb()
-  const total = (
-    db.prepare('SELECT COALESCE(SUM(quantity),0) AS s FROM lens_stock WHERE product_id = ?').get(productId) as {
-      s: number
-    }
-  ).s
-  db.prepare(
-    'UPDATE inventory SET quantity = ? WHERE variant_id IN (SELECT id FROM variants WHERE product_id = ?)'
-  ).run(total, productId)
 }
 
 export function registerLens(): void {
@@ -80,7 +69,7 @@ export function registerLens(): void {
       eye: String(eye ?? ''),
       delta: Number(delta) || 0
     })
-    resyncTrongInventory(productId)
+    resyncTrongInventory(db, productId)
     return { ok: true }
   })
 
@@ -116,7 +105,7 @@ export function registerLens(): void {
          VALUES (@productId, @sph, @cyl, @addPower, @eye, @qty)
          ON CONFLICT(product_id, sph, cyl, add_power, eye) DO UPDATE SET quantity = @qty`
       ).run({ ...key, qty: nq })
-      resyncTrongInventory(productId)
+      resyncTrongInventory(db, productId)
       if (nq < oldQ) {
         const v = db.prepare('SELECT id FROM variants WHERE product_id = ? ORDER BY id LIMIT 1').get(productId) as
           | { id: number }
