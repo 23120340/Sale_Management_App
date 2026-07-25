@@ -786,8 +786,8 @@ function importTrongWorkbook(wb: XLSX.WorkBook, clearFirst: boolean): { sheets: 
 }
 
 /* -------------------------------- IPC ---------------------------------- */
-
-export function registerImport(): void {
+/** Cục bộ, không đụng DB — chỉ mở dialog + đọc file để xem trước sheet. */
+export function registerImportLocal(): void {
   ipcMain.handle('import:openFile', async () => {
     const res = await dialog.showOpenDialog({
       title: 'Chọn file Excel để nhập',
@@ -805,7 +805,10 @@ export function registerImport(): void {
     })
     return { path, sheets }
   })
+}
 
+/** Đụng DB thật — chỉ đăng ký ở nơi có DB (server/standalone). */
+export function registerImportDb(): void {
   ipcMain.handle('import:run', (_e, args) => {
     const { path, sheetName, mode, clearFirst } = args as {
       path: string
@@ -815,12 +818,8 @@ export function registerImport(): void {
     }
     const wb = XLSX.readFile(path, { cellDates: true })
 
-    if (mode === 'inventory') {
-      return importInventoryWorkbook(wb, !!clearFirst)
-    }
-    if (mode === 'trong') {
-      return importTrongWorkbook(wb, !!clearFirst)
-    }
+    if (mode === 'inventory') return importInventoryWorkbook(wb, !!clearFirst)
+    if (mode === 'trong') return importTrongWorkbook(wb, !!clearFirst)
 
     const ws = sheetName ? wb.Sheets[sheetName] : wb.Sheets[wb.SheetNames[0]]
     if (!ws) return { error: 'Không tìm thấy sheet' }
@@ -832,7 +831,6 @@ export function registerImport(): void {
         const summary = db.transaction(() => importCustomers(records))()
         return { ...summary, total: records.length }
       }
-      // mặc định: nhập sản phẩm cho 1 sheet bất kỳ
       const summary = db.transaction(() => importProducts(records, { official: false }))()
       return { ...summary, total: records.length }
     } catch (err) {

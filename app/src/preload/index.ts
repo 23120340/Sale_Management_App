@@ -83,12 +83,17 @@ const api = {
     version: () => ipcRenderer.invoke('system:version'),
     userDataPath: () => ipcRenderer.invoke('system:userDataPath'),
     openUserData: () => ipcRenderer.invoke('system:openUserData'),
-    search: (keyword: string) => ipcRenderer.invoke('search:global', keyword),
-    notifications: () => ipcRenderer.invoke('notifications:recent'),
     exportExcel: (payload: unknown) => ipcRenderer.invoke('export:toExcel', payload),
     resetData: () => ipcRenderer.invoke('data:reset'),
     backupData: () => ipcRenderer.invoke('system:backupData'),
     restoreData: () => ipcRenderer.invoke('system:restoreData')
+  },
+  network: {
+    getConfig: () => ipcRenderer.invoke('network:getConfig'),
+    setConfig: (cfg: { mode: 'server' | 'client'; serverHost?: string; port: number }) =>
+      ipcRenderer.invoke('network:setConfig', cfg),
+    resetConfig: () => ipcRenderer.invoke('network:resetConfig'),
+    localIp: () => ipcRenderer.invoke('network:localIp')
   }
 }
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { FolderOpen, Database, ShieldCheck, Info, SlidersHorizontal, Save, Store, AlertTriangle, Trash2 } from 'lucide-react'
+import { FolderOpen, Database, ShieldCheck, Info, SlidersHorizontal, Save, Store, AlertTriangle, Trash2, Wifi } from 'lucide-react'
 import ImportPanel from '../components/ImportPanel'
+import CardTitle from '../components/CardTitle'
 import { useToast } from '../components/Toast'
 
 export default function Settings(): JSX.Element {
@@ -14,6 +15,8 @@ export default function Settings(): JSX.Element {
   const [backingUp, setBackingUp] = useState(false)
   const [confirmRestore, setConfirmRestore] = useState(false)
   const [restoring, setRestoring] = useState(false)
+  const [netCfg, setNetCfg] = useState<{ mode: string | null; serverHost?: string; port: number } | null>(null)
+  const [localIp, setLocalIp] = useState<string | null>(null)
 
   async function backupData(): Promise<void> {
     setBackingUp(true)
@@ -58,6 +61,11 @@ export default function Settings(): JSX.Element {
     window.api.system.version().then(setVersion).catch(console.error)
     window.api.system.userDataPath().then(setDataPath).catch(console.error)
     window.api.settings.all().then(setSettings).catch(console.error)
+  }, [])
+
+  useEffect(() => {
+    window.api.network.getConfig().then(setNetCfg)
+    window.api.network.localIp().then(setLocalIp)
   }, [])
 
   function setVal(key: string, value: string): void {
@@ -207,7 +215,7 @@ export default function Settings(): JSX.Element {
           )}
         </div>
       </div>
-
+      
       <div className="grid gap-5 sm:grid-cols-2">
         <div className="glass-card animate-fade-up p-5" style={{ animationDelay: '80ms' }}>
           <div className="mb-3 flex items-center gap-2 text-slate-200">
@@ -231,6 +239,34 @@ export default function Settings(): JSX.Element {
             <li>Chế độ: Cài đặt trên máy (offline)</li>
           </ul>
         </div>
+      </div>
+      
+      <div className="glass-card p-4">
+        <CardTitle icon={Wifi}>Kết nối mạng</CardTitle>
+        <p className="text-sm text-slate-400 mb-2">
+          Chế độ hiện tại: <span className="text-white">{
+            netCfg?.mode === 'server' ? 'Máy chủ' : netCfg?.mode === 'client' ? 'Máy khách' : 'Một mình'
+          }</span>
+        </p>
+        {netCfg?.mode === 'server' && (
+          <p className="mb-3 text-sm text-slate-300">
+            Địa chỉ IP để máy khách kết nối: <code className="rounded bg-ink-900/60 px-2 py-1 text-brand-200">{localIp ?? 'Đang tải...'}</code>
+          </p>
+        )}
+        {netCfg?.mode === 'client' && (
+          <p className="mb-3 text-sm text-slate-300">
+            Đang kết nối tới máy chủ: <code className="rounded bg-ink-900/60 px-2 py-1 text-brand-200">{netCfg.serverHost}</code>
+          </p>
+        )}
+        <button
+          className="btn-ghost"
+          onClick={async () => {
+            if (confirm('Đổi chế độ kết nối mạng?')) await window.api.network.resetConfig()
+            // Không cần window.location.reload() thủ công nữa — main process tự win.reload()
+          }}
+        >
+          Đổi chế độ mạng
+        </button>
       </div>
     </div>
   )

@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import Layout from './components/Layout'
+import NetworkSetup from './pages/NetworkSetup'
 import Dashboard from './pages/Dashboard'
 import Products from './pages/Products'
 import Suppliers from './pages/Suppliers'
@@ -11,6 +13,15 @@ import Reports from './pages/Reports'
 import Settings from './pages/Settings'
 
 export default function App(): JSX.Element {
+  const [configured, setConfigured] = useState<boolean | null>(null)
+
+  useEffect(() => {
+    window.api.network.getConfig().then((cfg: { mode: string | null }) => setConfigured(!!cfg.mode))
+  }, [])
+
+  if (configured === null) return <div className="min-h-screen bg-ink-900" />
+  if (!configured) return <NetworkSetup />
+
   return (
     <Routes>
       <Route element={<Layout />}>

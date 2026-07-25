@@ -8,10 +8,10 @@ import { registerSales } from './sales'
 import { registerCustomers } from './customers'
 import { registerDashboard } from './dashboard'
 import { registerReports } from './reports'
-import { registerImport } from './import'
+import { registerImportDb } from './import'
 import { registerSettings } from './settings'
 import { registerLens } from './lens'
-import { registerSystem } from './system'
+import { registerSystemDb } from './system'
 
 export function registerIpc(): void {
   registerSuppliers()
@@ -24,8 +24,12 @@ export function registerIpc(): void {
   registerCustomers()
   registerDashboard()
   registerReports()
-  registerImport()
+  registerImportDb()
   registerSettings()
   registerLens()
-  registerSystem()
+  registerSystemDb()
 }
+
+// Export riêng để main/index.ts gọi ở MỌI mode (kể cả client)
+export { registerImportLocal } from './import'
+export { registerSystemLocal } from './system'

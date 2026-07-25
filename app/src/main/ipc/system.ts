@@ -5,10 +5,34 @@ import * as XLSX from 'xlsx'
 import { rawDb, dbFilePath, closeDatabase, initDatabase } from '../db'
 import { logStockOutAdjustment } from '../lib/adjust'
 
-export function registerSystem(): void {
+/** Cục bộ, không đụng DB. */
+export function registerSystemLocal(): void {
   ipcMain.handle('system:version', () => app.getVersion())
+  ipcMain.handle('system:userDataPath', () => app.getPath('userData'))
+  ipcMain.handle('system:openUserData', () => {
+    shell.openPath(app.getPath('userData'))
+    return { ok: true }
+  })
+  ipcMain.handle('export:toExcel', async (_e, payload) => {
+    const p = payload as { defaultName?: string; sheets: { name: string; rows: Record<string, unknown>[] }[] }
+    const res = await dialog.showSaveDialog({
+      title: 'Xuất dữ liệu ra Excel',
+      defaultPath: (p.defaultName || 'xuat-du-lieu') + '.xlsx',
+      filters: [{ name: 'Excel', extensions: ['xlsx'] }]
+    })
+    if (res.canceled || !res.filePath) return { ok: false }
+    const wb = XLSX.utils.book_new()
+    for (const s of p.sheets) {
+      const ws = XLSX.utils.json_to_sheet(s.rows.length ? s.rows : [{}])
+      XLSX.utils.book_append_sheet(wb, ws, (s.name || 'Sheet').slice(0, 31))
+    }
+    XLSX.writeFile(wb, res.filePath)
+    return { ok: true, path: res.filePath }
+  })
+}
 
-  // Điều chỉnh tồn 1 sản phẩm (gọng): chênh lệch xuất hiện trong "Xuất kho" như phiếu điều chỉnh.
+/** Đụng DB thật — chỉ đăng ký ở server/standalone. */
+export function registerSystemDb(): void {
   ipcMain.handle('inventory:adjust', (_e, args) => {
     const { productId, newQty } = args as { productId: number; newQty: number }
     const db = rawDb()
@@ -41,26 +65,6 @@ export function registerSystem(): void {
     })
     return run()
   })
-
-  // Xuất dữ liệu ra Excel. payload: { defaultName, sheets: [{ name, rows: [{...}] }] }
-  ipcMain.handle('export:toExcel', async (_e, payload) => {
-    const p = payload as { defaultName?: string; sheets: { name: string; rows: Record<string, unknown>[] }[] }
-    const res = await dialog.showSaveDialog({
-      title: 'Xuất dữ liệu ra Excel',
-      defaultPath: (p.defaultName || 'xuat-du-lieu') + '.xlsx',
-      filters: [{ name: 'Excel', extensions: ['xlsx'] }]
-    })
-    if (res.canceled || !res.filePath) return { ok: false }
-    const wb = XLSX.utils.book_new()
-    for (const s of p.sheets) {
-      const ws = XLSX.utils.json_to_sheet(s.rows.length ? s.rows : [{}])
-      XLSX.utils.book_append_sheet(wb, ws, (s.name || 'Sheet').slice(0, 31))
-    }
-    XLSX.writeFile(wb, res.filePath)
-    return { ok: true, path: res.filePath }
-  })
-
-  // Reset toàn bộ dữ liệu nghiệp vụ (giữ lại cài đặt). Người dùng nhập dữ liệu mới sau đó.
   ipcMain.handle('data:reset', () => {
     const db = rawDb()
     const run = db.transaction(() => {
@@ -79,54 +83,6 @@ export function registerSystem(): void {
       return { ok: false, error: String(err instanceof Error ? err.message : err) }
     }
   })
-
-  // Tìm kiếm toàn cục: sản phẩm + khách hàng
-  ipcMain.handle('search:global', (_e, keyword) => {
-    const kw = String(keyword ?? '').trim()
-    if (!kw) return { products: [], customers: [] }
-    const like = `%${kw}%`
-    const products = rawDb()
-      .prepare(
-        `SELECT p.id, p.name, p.sku, b.name AS brandName, s.name AS supplierName,
-                COALESCE((SELECT SUM(i.quantity) FROM variants v JOIN inventory i ON i.variant_id=v.id WHERE v.product_id=p.id),0) AS stock
-         FROM products p LEFT JOIN brands b ON b.id=p.brand_id LEFT JOIN suppliers s ON s.id=p.supplier_id
-         WHERE p.name LIKE ? OR p.sku LIKE ? OR b.name LIKE ? LIMIT 8`
-      )
-      .all(like, like, like)
-    const customers = rawDb()
-      .prepare('SELECT id, name, phone FROM customers WHERE name LIKE ? OR phone LIKE ? LIMIT 8')
-      .all(like, like)
-    return { products, customers }
-  })
-
-  // Thông báo: việc cần chú ý
-  ipcMain.handle('notifications:recent', () => {
-    const db = rawDb()
-    const undelivered = (db.prepare("SELECT COUNT(*) c FROM invoices WHERE delivered=0").get() as { c: number }).c
-    // Ngưỡng "sắp hết hàng" lấy từ Cài đặt (mặc định 1) cho khớp trang Sản phẩm
-    const thr =
-      Number((db.prepare("SELECT value FROM settings WHERE key='lowStockThreshold'").get() as { value?: string } | undefined)?.value) || 1
-    const lowStock = (
-      db.prepare('SELECT COUNT(*) c FROM inventory WHERE quantity <= ?').get(thr) as { c: number }
-    ).c
-    const recentSales = db
-      .prepare(
-        `SELECT inv.code, inv.final_total AS finalTotal, inv.date, c.name AS customerName
-         FROM invoices inv LEFT JOIN customers c ON c.id=inv.customer_id
-         WHERE inv.source='pos' ORDER BY inv.id DESC LIMIT 5`
-      )
-      .all()
-    return { undelivered, lowStock, lowStockThreshold: thr, recentSales }
-  })
-
-  ipcMain.handle('system:userDataPath', () => app.getPath('userData'))
-
-  ipcMain.handle('system:openUserData', () => {
-    shell.openPath(app.getPath('userData'))
-    return { ok: true }
-  })
-
-  // Sao lưu CSDL ra một tệp .db do người dùng chọn nơi lưu.
   ipcMain.handle('system:backupData', async () => {
     const res = await dialog.showSaveDialog({
       title: 'Sao lưu dữ liệu',

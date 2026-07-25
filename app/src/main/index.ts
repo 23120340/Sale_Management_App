@@ -1,12 +1,14 @@
 import { app, BrowserWindow, shell } from 'electron'
 import { join } from 'node:path'
-import { initDatabase, closeDatabase } from './db'
-import { registerIpc } from './ipc'
+import { registerNetworkConfigIpc } from './ipc/network'
+import { registerImportLocal, registerSystemLocal } from './ipc'
+import { initDataLayer } from './network/lifecycle'
 
 const isDev = !app.isPackaged
+let mainWindow: BrowserWindow | null = null
 
 function createWindow(): void {
-  const win = new BrowserWindow({
+  mainWindow = new BrowserWindow({
     width: 1320,
     height: 860,
     minWidth: 1080,
@@ -21,41 +23,34 @@ function createWindow(): void {
       contextIsolation: true
     }
   })
-
-  win.on('ready-to-show', () => win.show())
-
-  win.webContents.setWindowOpenHandler((details) => {
+  mainWindow.on('ready-to-show', () => mainWindow?.show())
+  mainWindow.webContents.setWindowOpenHandler((details) => {
     shell.openExternal(details.url)
     return { action: 'deny' }
   })
-
   if (isDev && process.env['ELECTRON_RENDERER_URL']) {
-    win.loadURL(process.env['ELECTRON_RENDERER_URL'])
-    win.webContents.openDevTools({ mode: 'detach' })
+    mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
+    mainWindow.webContents.openDevTools({ mode: 'detach' })
   } else {
-    win.loadFile(join(__dirname, '../renderer/index.html'))
+    mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
   }
 }
 
 app.whenReady().then(() => {
+  registerNetworkConfigIpc()
+  registerImportLocal()
+  registerSystemLocal()
+
   try {
-    initDatabase()
-    registerIpc()
+    initDataLayer()
   } catch (err) {
-    // eslint-disable-next-line no-console
     console.error('[Khởi tạo thất bại]', err)
   }
 
   createWindow()
-
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
-  })
+  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })
 })
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    closeDatabase()
-    app.quit()
-  }
+  if (process.platform !== 'darwin') app.quit()
 })

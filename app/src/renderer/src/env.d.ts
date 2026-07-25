@@ -272,6 +272,12 @@ declare global {
         backupData: () => Promise<{ ok: boolean; path?: string; error?: string }>
         restoreData: () => Promise<{ ok: boolean; error?: string }>
       }
+      network: {
+        getConfig: () => Promise<{ mode: 'server' | 'client' | 'standalone' | null; serverHost?: string; port: number }>
+        setConfig: (cfg: { mode: 'server' | 'client' | 'standalone'; serverHost?: string; port: number }) => Promise<void>
+        localIp: () => Promise<string | null>
+        resetConfig: () => Promise<void>
+      }
     }
   }
 }

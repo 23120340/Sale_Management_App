@@ -237,8 +237,8 @@ export default function Customers(): JSX.Element {
                 <div className="max-h-32 space-y-1 overflow-y-auto text-xs text-slate-300">
                   {rxList.map((rx) => (
                     <div key={rx.id} className="rounded-lg glass px-2 py-1.5">
-                      <span className="text-slate-400">{rx.date}</span> — P: {rx.sph_od || '—'}/{rx.cyl_od || '—'} (AX {rx.axis_od || '—'}, ADD {rx.add_od || '—'})
-                      &nbsp;· T: {rx.sph_os || '—'}/{rx.cyl_os || '—'} (AX {rx.axis_os || '—'}, ADD {rx.add_os || '—'}) · PD: {rx.pd || '—'}
+                      <span className="text-slate-400">{rx.date}</span> — P: {rx.sph_od || '—'} {rx.cyl_od || '—'} (AX {rx.axis_od || '—'}, ADD {rx.add_od || '—'})
+                      &nbsp;· T: {rx.sph_os || '—'} {rx.cyl_os || '—'} (AX {rx.axis_os || '—'}, ADD {rx.add_os || '—'}) · PD: {rx.pd || '—'}
                     </div>
                   ))}
                 </div>
