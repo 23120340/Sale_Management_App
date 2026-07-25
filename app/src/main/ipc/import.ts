@@ -1,7 +1,7 @@
 import { ipcMain, dialog } from 'electron'
 import * as XLSX from 'xlsx'
 import { rawDb } from '../db'
-import { parsePrescription } from '../lib/prescription'
+import { parsePrescription } from '../lib/prescriptions'
 
 /* ------------------------------- helpers ------------------------------- */
 

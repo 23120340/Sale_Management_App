@@ -15,6 +15,13 @@ type FormState = {
   note: string
 }
 
+type RxRow = {
+  id: number; date: string
+  sph_od: string | null; cyl_od: string | null; axis_od: string | null; add_od: string | null
+  sph_os: string | null; cyl_os: string | null; axis_os: string | null; add_os: string | null
+  pd: string | null; lens_type: string | null; note: string | null
+}
+const RX_EMPTY = { sphOd: '', cylOd: '', axisOd: '', addOd: '', sphOs: '', cylOs: '', axisOs: '', addOs: '', pd: '', lensType: '', note: '' }
 const EMPTY: FormState = { name: '', phone: '', address: '', birthday: '', note: '' }
 
 export default function Customers(): JSX.Element {
@@ -28,6 +35,8 @@ export default function Customers(): JSX.Element {
   const [editId, setEditId] = useState<number | null>(null)
   const [form, setForm] = useState<FormState>(EMPTY)
   const [saving, setSaving] = useState(false)
+  const [rxList, setRxList] = useState<RxRow[]>([])
+  const [rxForm, setRxForm] = useState({ ...RX_EMPTY })
 
   async function load(keyword = ''): Promise<void> {
     setLoading(true)
@@ -59,7 +68,17 @@ export default function Customers(): JSX.Element {
       birthday: r.birthday ?? '',
       note: r.note ?? ''
     })
+    setRxForm({ ...RX_EMPTY })
+    window.api.prescriptions.byCustomer(r.id).then(setRxList)
     setOpen(true)
+  }
+
+  async function saveRx(): Promise<void> {
+    if (!editId) return
+    await window.api.prescriptions.create({ customerId: editId, ...rxForm })
+    setRxForm({ ...RX_EMPTY })
+    setRxList(await window.api.prescriptions.byCustomer(editId))
+    toast.success('Đã lưu độ mới')
   }
 
   async function save(): Promise<void> {
@@ -211,6 +230,43 @@ export default function Customers(): JSX.Element {
             <label className="label">Ghi chú</label>
             <textarea className="input min-h-[70px]" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
           </div>
+          {editId && (
+            <div className="space-y-3 border-t border-white/10 pt-3">
+              <p className="label">Độ kính</p>
+              {rxList.length > 0 ? (
+                <div className="max-h-32 space-y-1 overflow-y-auto text-xs text-slate-300">
+                  {rxList.map((rx) => (
+                    <div key={rx.id} className="rounded-lg glass px-2 py-1.5">
+                      <span className="text-slate-400">{rx.date}</span> — P: {rx.sph_od || '—'}/{rx.cyl_od || '—'} (AX {rx.axis_od || '—'}, ADD {rx.add_od || '—'})
+                      &nbsp;· T: {rx.sph_os || '—'}/{rx.cyl_os || '—'} (AX {rx.axis_os || '—'}, ADD {rx.add_os || '—'}) · PD: {rx.pd || '—'}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-500">Chưa có lần đo nào</p>
+              )}
+              <div className="grid grid-cols-5 items-center gap-2 text-xs text-slate-400">
+                <span></span><span className="text-center">SPH</span><span className="text-center">CYL</span>
+                <span className="text-center">AX</span><span className="text-center">ADD</span>
+              </div>
+              {(['od', 'os'] as const).map((eye) => (
+                <div key={eye} className="grid grid-cols-5 items-center gap-2">
+                  <span className="text-sm text-slate-300">{eye === 'od' ? 'Mắt P' : 'Mắt T'}</span>
+                  {(['sph', 'cyl', 'axis', 'add'] as const).map((f) => {
+                    const key = (f + (eye === 'od' ? 'Od' : 'Os')) as keyof typeof rxForm
+                    return (
+                      <input key={f} className="input h-9 px-2 py-1 text-center"
+                        value={rxForm[key]} onChange={(e) => setRxForm({ ...rxForm, [key]: e.target.value })} />
+                    )
+                  })}
+                </div>
+              ))}
+              <div className="grid grid-cols-2 gap-2">
+                <input className="input" placeholder="PD" value={rxForm.pd} onChange={(e) => setRxForm({ ...rxForm, pd: e.target.value })} />
+                <button className="btn-ghost" onClick={saveRx}>+ Lưu độ mới</button>
+              </div>
+            </div>
+          )}
         </div>
       </Modal>
         </>

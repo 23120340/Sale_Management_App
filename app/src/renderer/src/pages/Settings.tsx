@@ -11,7 +11,37 @@ export default function Settings(): JSX.Element {
   const [savingSettings, setSavingSettings] = useState(false)
   const [confirmReset, setConfirmReset] = useState(false)
   const [resetting, setResetting] = useState(false)
+  const [backingUp, setBackingUp] = useState(false)
+  const [confirmRestore, setConfirmRestore] = useState(false)
+  const [restoring, setRestoring] = useState(false)
 
+  async function backupData(): Promise<void> {
+    setBackingUp(true)
+    try {
+      const res = await window.api.system.backupData()
+      if (res.ok) toast.success('Đã sao lưu dữ liệu', res.path)
+      else if (res.error) toast.error('Sao lưu thất bại', res.error)
+    } finally {
+      setBackingUp(false)
+    }
+  }
+
+  async function restoreData(): Promise<void> {
+    setRestoring(true)
+    try {
+      const res = await window.api.system.restoreData()
+      if (res.ok) {
+        toast.success('Đã phục hồi dữ liệu', 'Ứng dụng sẽ tải lại')
+        setConfirmRestore(false)
+        setTimeout(() => window.location.reload(), 800)
+      } else if (res.error) {
+        toast.error('Phục hồi thất bại', res.error)
+      }
+    } finally {
+      setRestoring(false)
+    }
+  }
+  
   async function resetData(): Promise<void> {
     setResetting(true)
     try {
@@ -135,7 +165,7 @@ export default function Settings(): JSX.Element {
         </div>
         <p className="text-sm text-slate-400">
           Toàn bộ dữ liệu được lưu trong một tệp <span className="text-slate-200">salemanagement.db</span> (SQLite) trên máy
-          này. Bạn có thể sao chép tệp này để sao lưu.
+          này. Dùng nút bên dưới để sao lưu ra một tệp riêng, hoặc phục hồi lại từ tệp đã sao lưu trước đó.
         </p>
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <code className="flex-1 truncate rounded-lg bg-ink-900/60 px-3 py-2 text-xs text-slate-300">
@@ -144,6 +174,37 @@ export default function Settings(): JSX.Element {
           <button className="btn-ghost" onClick={() => window.api.system.openUserData()}>
             <FolderOpen className="h-4 w-4" /> Mở thư mục dữ liệu
           </button>
+        </div>
+
+        <div className="mt-4 flex flex-wrap gap-3">
+          <button className="btn-primary" onClick={backupData} disabled={backingUp}>
+            <Save className="h-4 w-4" /> {backingUp ? 'Đang sao lưu...' : 'Sao lưu dữ liệu'}
+          </button>
+
+          {!confirmRestore ? (
+            <button
+              className="inline-flex items-center gap-2 rounded-xl border border-brand-500/30 bg-brand-500/10 px-4 py-2 text-sm font-medium text-brand-200 hover:bg-brand-500/20"
+              onClick={() => setConfirmRestore(true)}
+            >
+              <FolderOpen className="h-4 w-4" /> Phục hồi từ tệp sao lưu
+            </button>
+          ) : (
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3">
+              <span className="text-sm text-amber-100">
+                Phục hồi sẽ ghi đè toàn bộ dữ liệu hiện tại. Chọn tệp .db đã sao lưu để tiếp tục.
+              </span>
+              <button
+                className="inline-flex items-center gap-2 rounded-lg bg-amber-500/80 px-3 py-1.5 text-sm font-semibold text-white hover:bg-amber-500 disabled:opacity-60"
+                onClick={restoreData}
+                disabled={restoring}
+              >
+                {restoring ? 'Đang phục hồi...' : 'Chọn tệp & phục hồi'}
+              </button>
+              <button className="btn-ghost" onClick={() => setConfirmRestore(false)} disabled={restoring}>
+                Hủy
+              </button>
+            </div>
+          )}
         </div>
       </div>
 

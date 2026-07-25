@@ -78,6 +78,15 @@ const RX_EMPTY = {
   pd: '', lensType: '', note: ''
 }
 
+function toRxForm(row: any): typeof RX_EMPTY {
+  if (!row) return { ...RX_EMPTY }
+  return {
+    sphOd: row.sph_od ?? '', cylOd: row.cyl_od ?? '', axisOd: row.axis_od ?? '', addOd: row.add_od ?? '',
+    sphOs: row.sph_os ?? '', cylOs: row.cyl_os ?? '', axisOs: row.axis_os ?? '', addOs: row.add_os ?? '',
+    pd: row.pd ?? '', lensType: row.lens_type ?? '', note: '' // để trống note cũ, tránh lẫn ghi chú đơn cũ vào đơn mới
+  }
+}
+
 function guessType(v: VariantPick): LineType {
   const c = (v.categoryName ?? '').toLowerCase()
   if (c.includes('tròng')) return 'Tròng'
@@ -225,6 +234,18 @@ export default function Sales(): JSX.Element {
     document.addEventListener('mousedown', onDoc)
     return () => document.removeEventListener('mousedown', onDoc)
   }, [])
+
+  useEffect(() => {
+    if (!custId) return
+    ;(async () => {
+      const latest = await window.api.prescriptions.latest(custId)
+      if (latest) {
+        setRx(toRxForm(latest))
+        setShowRx(true)
+        toast.notify(`Đã lấy độ gần nhất (${latest.date ?? ''})`, { type: 'info' })
+      }
+    })()
+  }, [custId])
 
   async function addToCart(v: VariantPick): Promise<void> {
     let lens: LensDeg[] | undefined

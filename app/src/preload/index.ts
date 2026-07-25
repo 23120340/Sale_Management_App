@@ -55,7 +55,9 @@ const api = {
     byProduct: (productId: number) => ipcRenderer.invoke('lens:byProduct', productId),
     addStock: (args: unknown) => ipcRenderer.invoke('lens:addStock', args),
     setStock: (args: unknown) => ipcRenderer.invoke('lens:setStock', args),
-    matchProducts: (opts: unknown) => ipcRenderer.invoke('lens:matchProducts', opts)
+    matchProducts: (opts: unknown) => ipcRenderer.invoke('lens:matchProducts', opts),
+    missingDegrees: (args: unknown) => ipcRenderer.invoke('lens:missingDegrees', args),
+    productsWithMissingDegrees: () => ipcRenderer.invoke('lens:productsWithMissingDegrees')
   },
   customers: {
     list: (keyword?: string) => ipcRenderer.invoke('customers:list', keyword),
@@ -64,6 +66,11 @@ const api = {
     remove: (id: number) => ipcRenderer.invoke('customers:delete', id),
     prescriptions: (customerId: number) =>
       ipcRenderer.invoke('prescriptions:byCustomer', customerId)
+  },
+  prescriptions: {
+    byCustomer: (customerId: number) => ipcRenderer.invoke('prescriptions:byCustomer', customerId),
+    latest: (customerId: number) => ipcRenderer.invoke('prescriptions:latest', customerId),
+    create: (d: unknown) => ipcRenderer.invoke('prescriptions:create', d)
   },
   dashboard: {
     stats: (opts?: unknown) => ipcRenderer.invoke('dashboard:stats', opts)
@@ -79,7 +86,9 @@ const api = {
     search: (keyword: string) => ipcRenderer.invoke('search:global', keyword),
     notifications: () => ipcRenderer.invoke('notifications:recent'),
     exportExcel: (payload: unknown) => ipcRenderer.invoke('export:toExcel', payload),
-    resetData: () => ipcRenderer.invoke('data:reset')
+    resetData: () => ipcRenderer.invoke('data:reset'),
+    backupData: () => ipcRenderer.invoke('system:backupData'),
+    restoreData: () => ipcRenderer.invoke('system:restoreData')
   }
 }
 

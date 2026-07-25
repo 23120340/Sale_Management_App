@@ -20,3 +20,8 @@ export function parsePrescription(text: unknown): ParsedRx {
   }
   return res
 }
+
+export function hasPrescription(rx: Record<string, unknown> | undefined | null): boolean {
+  if (!rx) return false
+  return Object.values(rx).some((v) => v !== null && v !== undefined && String(v).trim() !== '')
+}

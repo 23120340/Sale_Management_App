@@ -1,0 +1,2 @@
+- Độ loạn 2 độ trở xuống mà còn 0 miếng thì thông báo 
+- Đa tròng, hai tròng thiếu độ nào báo độ đó

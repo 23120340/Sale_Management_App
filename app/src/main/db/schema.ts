@@ -95,8 +95,45 @@ export const users = sqliteTable('users', {
   createdAt: text('created_at')
 })
 
+export const prescriptions = sqliteTable('prescriptions', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  customerId: integer('customer_id').notNull(),
+  date: text('date'),
+  measuredBy: text('measured_by'),
+  sphOD: text('sph_od'),
+  cylOD: text('cyl_od'),
+  axisOD: text('axis_od'),
+  addOD: text('add_od'),
+  sphOS: text('sph_os'),
+  cylOS: text('cyl_os'),
+  axisOS: text('axis_os'),
+  addOS: text('add_os'),
+  pd: text('pd'),
+  lensType: text('lens_type'),
+  note: text('note'),
+  invoiceId: integer('invoice_id'),
+  createdAt: text('created_at')
+})
+
+export const invoiceItems = sqliteTable('invoice_items', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  invoiceId: integer('invoice_id').notNull(),
+  variantId: integer('variant_id'),
+  lineType: text('line_type'),
+  quantity: integer('quantity').notNull().default(1),
+  unitPrice: real('unit_price').notNull().default(0),
+  amount: real('amount').notNull().default(0),
+  sph: text('sph'),
+  cyl: text('cyl'),
+  addPower: text('add_power'),
+  eye: text('eye'),
+  prescriptionId: integer('prescription_id')
+})
+
 export type Supplier = typeof suppliers.$inferSelect
 export type Brand = typeof brands.$inferSelect
 export type Category = typeof categories.$inferSelect
 export type Product = typeof products.$inferSelect
 export type Customer = typeof customers.$inferSelect
+export type Prescription = typeof prescriptions.$inferSelect
+export type InvoiceItem = typeof invoiceItems.$inferSelect

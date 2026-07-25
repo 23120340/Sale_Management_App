@@ -1,11 +1,7 @@
 import { ipcMain } from 'electron'
 import { rawDb } from '../db'
 import { resyncTrongInventory } from '../lib/lens'
-
-function hasPrescription(rx: Record<string, unknown> | undefined | null): boolean {
-  if (!rx) return false
-  return Object.values(rx).some((v) => v !== null && v !== undefined && String(v).trim() !== '')
-}
+import { hasPrescription } from '../lib/prescriptions'
 
 export function registerSales(): void {
   ipcMain.handle('sales:create', (_e, d) => {

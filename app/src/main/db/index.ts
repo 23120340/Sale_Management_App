@@ -9,8 +9,12 @@ import { seed } from './seed'
 let sqlite: Database.Database | null = null
 let dbInstance: BetterSQLite3Database<typeof schema> | null = null
 
+export function dbFilePath(): string {
+  return join(app.getPath('userData'), 'salemanagement.db')
+}
+
 export function initDatabase(): void {
-  const dbPath = join(app.getPath('userData'), 'salemanagement.db')
+  const dbPath = dbFilePath()
   sqlite = new Database(dbPath)
   sqlite.pragma('journal_mode = WAL')
   sqlite.pragma('foreign_keys = ON')

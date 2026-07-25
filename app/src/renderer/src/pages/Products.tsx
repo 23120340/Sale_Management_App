@@ -7,6 +7,7 @@ import LensStockModal from '../components/LensStockModal'
 import MoneyInput from '../components/MoneyInput'
 import { useToast } from '../components/Toast'
 import { formatNumber, formatVND } from '../lib/format'
+import MissingDegreesModal from '../components/MissingDegreesModal'
 
 interface FormState {
   name: string
@@ -97,6 +98,9 @@ export default function Products(): JSX.Element {
   const [degSph, setDegSph] = useState('')
   const [degCyl, setDegCyl] = useState('')
   const [degIds, setDegIds] = useState<number[] | null>(null)
+  // Tròng: danh sách sản phẩm đang thiếu số độ (dùng cho nút "Sắp hết hàng")
+  const [trongMissingIds, setTrongMissingIds] = useState<number[]>([])
+  const [missingModal, setMissingModal] = useState<{ id: number; name: string; lensType: string | null } | null>(null)
   const toast = useToast()
 
   useEffect(() => {
@@ -119,6 +123,14 @@ export default function Products(): JSX.Element {
     setSuppliers(s)
     setLoading(false)
   }
+
+  async function loadTrongMissing(): Promise<void> {
+    setTrongMissingIds(await window.api.lens.productsWithMissingDegrees())
+  }
+
+  useEffect(() => {
+    if (kindTab === 'trong') loadTrongMissing()
+  }, [kindTab])
 
   useEffect(() => {
     load()
@@ -148,7 +160,11 @@ export default function Products(): JSX.Element {
       const isTrong = (r.categoryGroup ?? '') === 'Tròng'
       if (kindTab === 'trong' && !isTrong) return false
       if (kindTab === 'gong' && isTrong) return false
-      if (lowOnly && r.stock > threshold) return false
+      if (lowOnly) {
+        if (kindTab === 'trong') {
+          if (!trongMissingIds.includes(r.id)) return false
+        } else if (r.stock > threshold) return false
+      }
       if (companyFilter && String(r.supplierId) !== companyFilter) return false
       if (brandFilter && String(r.brandId) !== brandFilter) return false
       if (groupFilter && (r.categoryGroup ?? '') !== groupFilter) return false
@@ -174,7 +190,10 @@ export default function Products(): JSX.Element {
     [rows]
   )
 
-  const lowCount = useMemo(() => rows.filter((r) => r.stock <= threshold).length, [rows, threshold])
+  const lowCount = useMemo(
+    () => (kindTab === 'trong' ? trongMissingIds.length : rows.filter((r) => r.stock <= threshold).length),
+    [rows, threshold, kindTab, trongMissingIds]
+  )
   const brandOptions = useMemo(
     () => brands.filter((b) => !companyFilter || String(b.supplierId) === companyFilter),
     [brands, companyFilter]
@@ -295,6 +314,15 @@ export default function Products(): JSX.Element {
         <div className="flex justify-end gap-2">
           {kindTab === 'trong' && (
             <button
+              onClick={() => setMissingModal({ id: r.id, name: r.name, lensType: r.lensType })}
+              className="rounded-lg border border-accent-400/30 bg-accent-500/10 px-2.5 py-1 text-xs text-accent-300 hover:bg-accent-500/20"
+              title="Xem các độ đang thiếu"
+             >
+              Thiếu độ
+            </button>
+          )}
+          {kindTab === 'trong' && (
+            <button
               onClick={() => setLensProduct({ id: r.id, name: r.name, lensType: r.lensType })}
               className="rounded-lg border border-accent-400/30 bg-accent-500/10 px-2.5 py-1 text-xs text-accent-300 hover:bg-accent-500/20"
             >
@@ -356,9 +384,10 @@ export default function Products(): JSX.Element {
           <button
             onClick={() => setLowOnly((v) => !v)}
             className={`btn ${lowOnly ? 'bg-amber-500/20 text-amber-100 border border-amber-400/30' : 'btn-ghost'}`}
-            title="Lọc gọng/tròng sắp hết hàng (mốc chỉnh trong Cài đặt)"
+            title={kindTab === 'trong' ? 'Lọc các loại tròng đang thiếu số độ' : 'Lọc gọng/tròng sắp hết hàng (mốc chỉnh trong Cài đặt)'}
           >
-            <AlertTriangle className="h-4 w-4" /> Sắp hết hàng (≤{threshold}) · {lowCount}
+            <AlertTriangle className="h-4 w-4" />
+            {kindTab === 'trong' ? `Thiếu số độ · ${lowCount}` : `Sắp hết hàng (≤${threshold}) · ${lowCount}`}
           </button>
         </div>
         <button onClick={openCreate} className="btn-primary">
@@ -627,7 +656,19 @@ export default function Products(): JSX.Element {
           productName={lensProduct.name}
           lensType={lensProduct.lensType}
           onClose={() => setLensProduct(null)}
-          onChanged={load}
+          onChanged={() => {
+            load()
+            loadTrongMissing()
+          }}
+        />
+      )}
+
+      {missingModal && (
+        <MissingDegreesModal
+          productId={missingModal.id}
+          productName={missingModal.name}
+          lensType={missingModal.lensType}
+          onClose={() => setMissingModal(null)}
         />
       )}
     </div>

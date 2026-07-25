@@ -1,7 +1,7 @@
 import { ipcMain } from 'electron'
 import { rawDb } from '../db'
 import { logStockOutAdjustment } from '../lib/adjust'
-import { resyncTrongInventory } from '../lib/lens'
+import { resyncTrongInventory, findMissingSingleDegrees, findMissingMultiDegrees } from '../lib/lens'
 
 function fmtDeg(sph: string, cyl: string, addPower: string, eye: string): string {
   if (addPower) return `Cận ${sph} · ADD ${addPower}${eye ? ` (${eye})` : ''}`
@@ -125,5 +125,32 @@ export function registerLens(): void {
       return { ok: true }
     })
     return run()
+  })
+
+  // Danh sách độ bị thiếu của 1 loại tròng cụ thể
+  ipcMain.handle('lens:missingDegrees', (_e, args) => {
+    const { productId, lensType } = args as { productId: number; lensType: string | null }
+    const db = rawDb()
+    if (lensType === 'multi') {
+      return { kind: 'multi' as const, items: findMissingMultiDegrees(db, productId) }
+    }
+    return { kind: 'single' as const, items: findMissingSingleDegrees(db, productId) }
+  })
+
+  // Danh sách product_id (tròng) hiện có ít nhất 1 độ bị thiếu — dùng cho nút "Sắp hết hàng"
+  ipcMain.handle('lens:productsWithMissingDegrees', () => {
+    const db = rawDb()
+    const products = db
+      .prepare(
+        `SELECT p.id, p.lens_type AS lensType FROM products p
+         JOIN categories c ON c.id = p.category_id WHERE c.group_name = 'Tròng'`
+      )
+      .all() as { id: number; lensType: string | null }[]
+    const ids: number[] = []
+    for (const p of products) {
+      const missing = p.lensType === 'multi' ? findMissingMultiDegrees(db, p.id) : findMissingSingleDegrees(db, p.id)
+      if (missing.length > 0) ids.push(p.id)
+    }
+    return ids
   })
 }
