@@ -2,7 +2,7 @@ import { app, BrowserWindow, shell } from 'electron'
 import { join } from 'node:path'
 import { registerNetworkConfigIpc } from './ipc/network'
 import { registerImportLocal, registerSystemLocal } from './ipc'
-import { initDataLayer } from './network/lifecycle'
+import { initDataLayer, teardownDataLayer } from './network/lifecycle'
 
 const isDev = !app.isPackaged
 let mainWindow: BrowserWindow | null = null
@@ -23,17 +23,30 @@ function createWindow(): void {
       contextIsolation: true
     }
   })
-  mainWindow.on('ready-to-show', () => mainWindow?.show())
+
+  mainWindow.on('ready-to-show', () => {
+    mainWindow?.show()
+    mainWindow?.setAlwaysOnTop(true)
+    mainWindow?.focus()
+    mainWindow?.setAlwaysOnTop(false)
+  })
+
   mainWindow.webContents.setWindowOpenHandler((details) => {
     shell.openExternal(details.url)
     return { action: 'deny' }
   })
+
   if (isDev && process.env['ELECTRON_RENDERER_URL']) {
     mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
-    mainWindow.webContents.openDevTools({ mode: 'detach' })
+    // KHÔNG tự mở DevTools nữa — mở tay bằng F12 khi cần debug (xem bên dưới)
   } else {
     mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
   }
+
+  // Mở/tắt DevTools thủ công bằng F12, tránh DevTools tự mở cướp focus lúc khởi động
+  mainWindow.webContents.on('before-input-event', (_e, input) => {
+    if (input.key === 'F12') mainWindow?.webContents.toggleDevTools()
+  })
 }
 
 app.whenReady().then(() => {
@@ -48,9 +61,15 @@ app.whenReady().then(() => {
   }
 
   createWindow()
-  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  })
 })
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit()
+  if (process.platform !== 'darwin') {
+    teardownDataLayer() // đóng DB + dừng server mạng (nếu đang mở) trước khi thoát
+    app.quit()
+  }
 })

@@ -2,6 +2,7 @@ import { ipcMain } from 'electron'
 import { rawDb } from '../db'
 import { resyncTrongInventory } from '../lib/lens'
 import { hasPrescription } from '../lib/prescriptions'
+import { logActivity } from '../lib/activityLog'
 
 export function registerSales(): void {
   ipcMain.handle('sales:create', (_e, d) => {
@@ -199,24 +200,24 @@ export function registerSales(): void {
     params.limit = o.limit ?? 100000
     return rawDb()
       .prepare(
-        `SELECT ii.id, inv.code, inv.date, inv.source,
+        `SELECT ii.id, inv.id AS invoiceId, inv.code, inv.date, inv.source,
                 ii.line_type AS lineType, ii.quantity AS qty, ii.unit_price AS unitPrice, ii.amount,
                 ii.sph, ii.cyl, ii.add_power AS addPower, ii.eye,
                 COALESCE(v.sku, p.sku) AS sku,
                 COALESCE(p.name, ii.line_type) AS productName, b.name AS brandName,
                 COALESCE(s.name, si.name) AS supplierName,
                 c.group_name AS categoryGroup, cu.name AS customerName
-         FROM invoice_items ii
-         JOIN invoices inv ON inv.id = ii.invoice_id
-         LEFT JOIN variants v ON v.id = ii.variant_id
-         LEFT JOIN products p ON p.id = v.product_id
-         LEFT JOIN brands b ON b.id = p.brand_id
-         LEFT JOIN suppliers s ON s.id = p.supplier_id
-         LEFT JOIN suppliers si ON si.id = inv.supplier_id
-         LEFT JOIN categories c ON c.id = p.category_id
-         LEFT JOIN customers cu ON cu.id = inv.customer_id
-         ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
-         ORDER BY inv.id DESC, ii.id DESC LIMIT @limit`
+        FROM invoice_items ii
+        JOIN invoices inv ON inv.id = ii.invoice_id
+        LEFT JOIN variants v ON v.id = ii.variant_id
+        LEFT JOIN products p ON p.id = v.product_id
+        LEFT JOIN brands b ON b.id = p.brand_id
+        LEFT JOIN suppliers s ON s.id = p.supplier_id
+        LEFT JOIN suppliers si ON si.id = inv.supplier_id
+        LEFT JOIN categories c ON c.id = p.category_id
+        LEFT JOIN customers cu ON cu.id = inv.customer_id
+        ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+        ORDER BY inv.id DESC, ii.id DESC LIMIT @limit`
       )
       .all(params)
   })
@@ -293,5 +294,90 @@ export function registerSales(): void {
       .all(id)
     const prescription = db.prepare('SELECT * FROM prescriptions WHERE invoice_id = ? LIMIT 1').get(id)
     return { invoice, items, prescription }
+  })
+
+  // Xóa hóa đơn ghi nhầm — hoàn tồn kho nếu hóa đơn từng trừ tồn (nguồn 'pos')
+  ipcMain.handle('sales:delete', (_e, id: number) => {
+    const db = rawDb()
+    const run = db.transaction(() => {
+      const invoice = db.prepare('SELECT * FROM invoices WHERE id = ?').get(id) as
+        | { id: number; code: string | null; source: string | null; customer_id: number | null; final_total: number }
+        | undefined
+      if (!invoice) return { ok: false, error: 'Không tìm thấy hóa đơn' }
+
+      const items = db.prepare('SELECT * FROM invoice_items WHERE invoice_id = ?').all(id) as {
+        variant_id: number | null
+        line_type: string | null
+        quantity: number
+        sph: string | null
+        cyl: string | null
+        add_power: string | null
+        eye: string | null
+      }[]
+
+      // Chỉ hoàn tồn cho hóa đơn từng thực sự trừ tồn lúc tạo (nguồn 'pos' — bán tại quầy).
+      // Hóa đơn nhập Excel (xuat-gong/xuat-trong/danh-ba) không trừ tồn lúc import nên không được cộng lại.
+      const isPos = !invoice.source || invoice.source === 'pos'
+
+      if (isPos) {
+        const addInv = db.prepare('UPDATE inventory SET quantity = quantity + ? WHERE variant_id = ?')
+        const lensInc = db.prepare(
+          `UPDATE lens_stock SET quantity = quantity + @qty
+           WHERE product_id = (SELECT product_id FROM variants WHERE id = @variantId)
+             AND add_power = '' AND eye = ''
+             AND CAST(sph AS REAL) = CAST(@sph AS REAL) AND CAST(cyl AS REAL) = CAST(@cyl AS REAL)`
+        )
+        const lensIncMulti = db.prepare(
+          `UPDATE lens_stock SET quantity = quantity + @qty
+           WHERE product_id = (SELECT product_id FROM variants WHERE id = @variantId)
+             AND cyl = '' AND eye = @eye
+             AND CAST(sph AS REAL) = CAST(@sph AS REAL) AND CAST(add_power AS REAL) = CAST(@addPower AS REAL)`
+        )
+        const getPid = db.prepare('SELECT product_id AS pid FROM variants WHERE id = ?')
+        const trongProducts = new Set<number>()
+
+        for (const it of items) {
+          if (!it.variant_id) continue
+          const isTrong = it.line_type === 'Tròng'
+          if (isTrong) {
+            if (it.eye) {
+              lensIncMulti.run({ qty: it.quantity, variantId: it.variant_id, sph: it.sph, addPower: it.add_power, eye: it.eye })
+            } else if (it.sph != null && it.cyl != null) {
+              lensInc.run({ qty: it.quantity, variantId: it.variant_id, sph: it.sph, cyl: it.cyl })
+            }
+            const pid = getPid.get(it.variant_id) as { pid: number } | undefined
+            if (pid) trongProducts.add(pid.pid)
+          } else {
+            addInv.run(it.quantity, it.variant_id)
+          }
+        }
+        for (const pid of trongProducts) resyncTrongInventory(db, pid)
+
+        // Hoàn điểm tích lũy đã cộng lúc tạo (không cho âm)
+        if (invoice.customer_id) {
+          const pointsToRevert = Math.floor(invoice.final_total / 10000)
+          db.prepare('UPDATE customers SET points = MAX(0, points - ?) WHERE id = ?').run(pointsToRevert, invoice.customer_id)
+        }
+      }
+
+      db.prepare('DELETE FROM prescriptions WHERE invoice_id = ?').run(id)
+      db.prepare('DELETE FROM invoice_items WHERE invoice_id = ?').run(id)
+      db.prepare('DELETE FROM invoices WHERE id = ?').run(id)
+      
+      logActivity(db, {
+        entityType: 'invoice',
+        entityId: invoice.id,
+        entityName: invoice.code ?? null,
+        action: 'delete',
+        note: isPos ? 'Đã hoàn lại tồn kho' : 'Không hoàn tồn (hóa đơn nhập Excel)'
+      })
+
+      return { ok: true, restockedInventory: isPos }
+    })
+    try {
+      return run()
+    } catch (err) {
+      return { ok: false, error: String(err instanceof Error ? err.message : err) }
+    }
   })
 }

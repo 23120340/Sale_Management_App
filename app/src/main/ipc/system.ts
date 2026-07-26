@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import * as XLSX from 'xlsx'
 import { rawDb, dbFilePath, closeDatabase, initDatabase } from '../db'
 import { logStockOutAdjustment } from '../lib/adjust'
+import { logActivity } from '../lib/activityLog' 
 
 /** Cục bộ, không đụng DB. */
 export function registerSystemLocal(): void {
@@ -61,6 +62,16 @@ export function registerSystemDb(): void {
           note: `Điều chỉnh tồn: ${info.name} (${info.q} → ${nq})`
         })
       }
+
+      logActivity(db, {
+        entityType: 'inventory',
+        entityId: productId,
+        entityName: info.name,
+        action: 'adjust',
+        field: 'quantity',
+        oldValue: info.q,
+        newValue: nq
+      })
       return { ok: true, delta }
     })
     return run()

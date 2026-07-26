@@ -13,7 +13,9 @@ export const FORWARDED_CHANNELS = [
   'customers:list', 'customers:create', 'customers:update', 'customers:delete',
   'prescriptions:byCustomer', 'prescriptions:latest', 'prescriptions:create',
   'dashboard:stats',
-  'import:run' // import:openFile giữ cục bộ vì mở dialog chọn file trên máy đang thao tác
+  'import:run', // import:openFile giữ cục bộ vì mở dialog chọn file trên máy đang thao tác
+  'activity:list',
+  'products:restore'
 ]
 
 // Các channel này KHÔNG forward — luôn chạy cục bộ trên từng máy:

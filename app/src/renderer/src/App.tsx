@@ -11,12 +11,18 @@ import Sales from './pages/Sales'
 import Exports from './pages/Exports'
 import Reports from './pages/Reports'
 import Settings from './pages/Settings'
+import ActivityLog from './pages/ActivityLog'
 
 export default function App(): JSX.Element {
   const [configured, setConfigured] = useState<boolean | null>(null)
 
   useEffect(() => {
-    window.api.network.getConfig().then((cfg: { mode: string | null }) => setConfigured(!!cfg.mode))
+    const refresh = (): void => {
+      window.api.network.getConfig().then((cfg) => setConfigured(!!cfg.mode))
+    }
+    refresh()
+    const unsubscribe = window.api.network.onChanged(refresh)
+    return unsubscribe
   }, [])
 
   if (configured === null) return <div className="min-h-screen bg-ink-900" />
@@ -35,6 +41,7 @@ export default function App(): JSX.Element {
         <Route path="/reports" element={<Reports />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="/activity" element={<ActivityLog />} />
       </Route>
     </Routes>
   )

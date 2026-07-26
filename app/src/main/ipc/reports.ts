@@ -23,8 +23,7 @@ export function registerReports(): void {
     // Lọc theo loại: 'trong' | 'gong' | (rỗng = tất cả). c = categories của sản phẩm.
     const kindCond =
       o.kind === 'trong' ? "AND c.group_name = 'Tròng'" : o.kind === 'gong' ? "AND IFNULL(c.group_name,'') <> 'Tròng'" : ''
-    // Doanh thu chỉ tính nguồn bán thật. Loại 'danh-ba' (trùng với xuất gọng/tròng) và 'dieu-chinh' (điều chỉnh tồn).
-    const srcCond = "AND COALESCE(inv.source,'pos') NOT IN ('danh-ba','dieu-chinh')"
+    const srcCond = "AND COALESCE(inv.source,'pos') NOT IN ('danh-ba')"
 
     // Tổng quan
     const totals = o.kind

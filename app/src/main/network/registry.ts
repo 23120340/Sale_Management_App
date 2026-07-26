@@ -13,3 +13,11 @@ export function patchIpcMainForRegistry(): void {
     return original(channel, listener)
   }) as typeof ipcMain.handle
 }
+
+/** Gỡ TOÀN BỘ handler đang biết tới trong registry — dùng khi chuyển mode để đảm bảo sạch. */
+export function clearAllTrackedHandlers(): void {
+  for (const channel of handlerRegistry.keys()) {
+    try { ipcMain.removeHandler(channel) } catch { /* chưa đăng ký thì bỏ qua */ }
+  }
+  handlerRegistry.clear()
+}

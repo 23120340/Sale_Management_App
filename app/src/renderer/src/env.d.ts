@@ -107,6 +107,7 @@ declare global {
 
   interface SoldItemRow {
     id: number
+    invoiceId: number
     code: string | null
     date: string | null
     source: string | null
@@ -171,31 +172,45 @@ declare global {
     worstSellers: { id: number; name: string; brand: string | null; company: string | null; stock: number }[]
   }
 
+  interface ActivityLogRow {
+    id: number
+    created_at: string
+    entity_type: 'product' | 'inventory' | 'invoice'
+    entity_id: number | null
+    entity_name: string | null
+    action: 'create' | 'update' | 'delete' | 'adjust'
+    field: string | null
+    old_value: string | null
+    new_value: string | null
+    note: string | null
+  }
+
   interface Window {
     api: {
       suppliers: {
         list: () => Promise<SupplierRow[]>
         create: (d: Record<string, unknown>) => Promise<SupplierRow>
         update: (id: number, d: Record<string, unknown>) => Promise<SupplierRow>
-        remove: (id: number) => Promise<{ ok: boolean }>
+        remove: (id: number) => Promise<{ ok: boolean; softDeleted?: boolean }>
       }
       brands: {
         list: () => Promise<BrandRow[]>
         create: (d: Record<string, unknown>) => Promise<BrandRow>
         update: (id: number, d: Record<string, unknown>) => Promise<BrandRow>
-        remove: (id: number) => Promise<{ ok: boolean }>
+        remove: (id: number) => Promise<{ ok: boolean; softDeleted?: boolean }>
       }
       categories: {
         list: () => Promise<CategoryRow[]>
         create: (d: Record<string, unknown>) => Promise<CategoryRow>
         update: (id: number, d: Record<string, unknown>) => Promise<CategoryRow>
-        remove: (id: number) => Promise<{ ok: boolean }>
+        remove: (id: number) => Promise<{ ok: boolean; softDeleted?: boolean }>
       }
       products: {
         list: () => Promise<ProductRow[]>
         create: (d: Record<string, unknown>) => Promise<{ id: number; variantId: number }>
         update: (id: number, d: Record<string, unknown>) => Promise<ProductRow>
-        remove: (id: number) => Promise<{ ok: boolean }>
+        remove: (id: number) => Promise<{ ok: boolean; softDeleted?: boolean }>
+        restore: (id: number) => Promise<{ ok: boolean }>
       }
       inventory: {
         adjust: (args: { productId: number; newQty: number }) => Promise<{ ok: boolean; delta?: number }>
@@ -215,6 +230,7 @@ declare global {
         create: (d: Record<string, unknown>) => Promise<{ id: number; code: string; finalTotal: number } | { error: string }>
         setDelivered: (id: number, delivered: boolean) => Promise<{ ok: boolean }>
         undelivered: () => Promise<UndeliveredRow[]>
+        remove: (id: number) => Promise<{ ok: boolean; error?: string; restockedInventory?: boolean }>
       }
       reports: {
         summary: (opts?: { from?: string; to?: string; companyId?: number | null; kind?: string | null }) => Promise<ReportSummary>
@@ -229,8 +245,16 @@ declare global {
         setStock: (args: { productId: number; sph: string; cyl?: string; addPower?: string; eye?: string; qty: number }) => Promise<{ ok: boolean }>
         matchProducts: (opts: { group?: string; sph?: string; cyl?: string }) => Promise<number[]>
         missingDegrees: (args: { productId: number; lensType: string | null }) => Promise<
-          | { kind: 'single'; items: { sph: number; label: string }[] }
-          | { kind: 'multi'; items: { sph: string; addPower: string; eye: string; label: string }[] }
+          | {
+              kind: 'single'
+              groups: {
+                can: { sph: number; label: string }[]
+                vien: { sph: number; label: string }[]
+                canLoan: { sph: number; cyl: number; label: string }[]
+                vienLoan: { sph: number; cyl: number; label: string }[]
+              }
+            }
+          | { kind: 'multi'; items: { sph: string; addPower: string; eye: 'L' | 'R'; label: string }[] }
         >
         productsWithMissingDegrees: () => Promise<number[]>
       }
@@ -238,7 +262,7 @@ declare global {
         list: (keyword?: string) => Promise<CustomerRow[]>
         create: (d: Record<string, unknown>) => Promise<CustomerRow>
         update: (id: number, d: Record<string, unknown>) => Promise<CustomerRow>
-        remove: (id: number) => Promise<{ ok: boolean }>
+        remove: (id: number) => Promise<{ ok: boolean; softDeleted?: boolean }>
         prescriptions: (customerId: number) => Promise<unknown[]>
       }
       prescriptions: {
@@ -275,8 +299,12 @@ declare global {
       network: {
         getConfig: () => Promise<{ mode: 'server' | 'client' | 'standalone' | null; serverHost?: string; port: number }>
         setConfig: (cfg: { mode: 'server' | 'client' | 'standalone'; serverHost?: string; port: number }) => Promise<void>
-        localIp: () => Promise<string | null>
         resetConfig: () => Promise<void>
+        localIp: () => Promise<string | null>
+        onChanged: (cb: () => void) => () => void
+      }
+      activity: {
+        list: (opts?: { entityType?: string; from?: string; to?: string; keyword?: string; limit?: number }) => Promise<ActivityLogRow[]>
       }
     }
   }

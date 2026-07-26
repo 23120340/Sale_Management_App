@@ -6,7 +6,8 @@ const SOURCE_LABEL: Record<string, string> = {
   pos: 'Bán tại quầy',
   'xuat-gong': 'Xuất kho (gọng)',
   'xuat-trong': 'Xuất kho (tròng)',
-  'danh-ba': 'Danh bạ khách'
+  'danh-ba': 'Danh bạ khách',
+  'dieu-chinh': 'Điều chỉnh tồn'
 }
 
 function StatCard({ label, value, icon: Icon, hint }: { label: string; value: string; icon: typeof TrendingUp; hint?: string }): JSX.Element {

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Trash2, CreditCard, UserPlus, Search, Glasses, Eye, Printer, ShoppingCart, ShoppingBag, Wallet } from 'lucide-react'
+import { Trash2, CreditCard, UserPlus, Search, Glasses, Eye, Printer, ShoppingCart, ShoppingBag, Wallet, Layers } from 'lucide-react'
 import VariantPicker from '../components/VariantPicker'
 import MoneyInput from '../components/MoneyInput'
 import Modal from '../components/Modal'
 import CardTitle from '../components/CardTitle'
 import Receipt from '../components/Receipt'
+import BulkTrongModal, { type BulkLineSpec } from '../components/BulkTrongModal'
 import { useToast } from '../components/Toast'
 import { formatVND, formatNumber, localISO } from '../lib/format'
 
@@ -20,6 +21,7 @@ interface LensDeg {
   quantity: number
 }
 interface CartLine {
+  lineId: string
   variantId: number
   name: string
   sku: string | null
@@ -42,7 +44,6 @@ interface CartLine {
   sellR?: boolean
 }
 
-/** Số độ hiển thị: 0 -> "0", dương -> "+x.xx", âm -> "-x.xx" */
 function fmtPow(s: string): string {
   const n = parseFloat(s)
   if (isNaN(n)) return s
@@ -50,7 +51,6 @@ function fmtPow(s: string): string {
   return (n > 0 ? '+' : '-') + Math.abs(n).toFixed(2)
 }
 
-/** Tồn còn lại theo ĐỘ đang chọn của 1 dòng (cảnh báo bán quá). */
 function availFor(l: CartLine): number {
   if (!l.isTrong) return l.stock
   const lens = l.lens || []
@@ -63,13 +63,18 @@ function availFor(l: CartLine): number {
   return lens.length ? (lens.find((d) => d.sph === l.sph && d.cyl === l.cyl)?.quantity ?? 0) : l.stock
 }
 
-/** Thành tiền 1 dòng (đa tròng = số mắt bán × nửa giá cặp × số bộ) */
 function lineTotal(l: CartLine): number {
   if (l.isMulti) {
     const eyes = (l.sellL ? 1 : 0) + (l.sellR ? 1 : 0)
     return l.quantity * eyes * (l.unitPrice / 2)
   }
   return l.quantity * l.unitPrice
+}
+
+/** Khóa nhận diện "cùng độ" để gộp dòng đúng, tránh gộp nhầm giữa các độ khác nhau của cùng 1 sản phẩm. */
+function lineDegreeKey(l: Pick<CartLine, 'isMulti' | 'sph' | 'cyl' | 'sphL' | 'addL' | 'sphR' | 'addR'>): string {
+  if (l.isMulti) return `M|${l.sphL ?? ''}|${l.addL ?? ''}|${l.sphR ?? ''}|${l.addR ?? ''}`
+  return `S|${l.sph ?? ''}|${l.cyl ?? ''}`
 }
 
 const RX_EMPTY = {
@@ -83,7 +88,7 @@ function toRxForm(row: any): typeof RX_EMPTY {
   return {
     sphOd: row.sph_od ?? '', cylOd: row.cyl_od ?? '', axisOd: row.axis_od ?? '', addOd: row.add_od ?? '',
     sphOs: row.sph_os ?? '', cylOs: row.cyl_os ?? '', axisOs: row.axis_os ?? '', addOs: row.add_os ?? '',
-    pd: row.pd ?? '', lensType: row.lens_type ?? '', note: '' // để trống note cũ, tránh lẫn ghi chú đơn cũ vào đơn mới
+    pd: row.pd ?? '', lensType: row.lens_type ?? '', note: ''
   }
 }
 
@@ -95,7 +100,6 @@ function guessType(v: VariantPick): LineType {
   return 'Khác'
 }
 
-/** Chọn số độ cho 1 dòng tròng trong giỏ (đơn tròng = Cận/Loạn; đa tròng = Cận/ADD theo từng mắt). */
 function TrongDegPicker({ line, onPatch }: { line: CartLine; onPatch: (p: Partial<CartLine>) => void }): JSX.Element {
   const lens = line.lens || []
 
@@ -153,7 +157,6 @@ function TrongDegPicker({ line, onPatch }: { line: CartLine; onPatch: (p: Partia
     )
   }
 
-  // đơn tròng (Cận = SPH âm, Viễn = SPH dương; Loạn = CYL ≠ 0)
   const sphOpts = [...new Set(lens.map((x) => x.sph))].sort((a, b) => parseFloat(a) - parseFloat(b))
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-white/5 pt-2">
@@ -203,8 +206,8 @@ export default function Sales(): JSX.Element {
   const [delivered, setDelivered] = useState(true)
   const [note, setNote] = useState('')
   const [saving, setSaving] = useState(false)
+  const [bulkOpen, setBulkOpen] = useState(false)
 
-  // customer
   const [custName, setCustName] = useState('')
   const [custPhone, setCustPhone] = useState('')
   const [custId, setCustId] = useState<number | null>(null)
@@ -212,11 +215,9 @@ export default function Sales(): JSX.Element {
   const [custOpen, setCustOpen] = useState(false)
   const custBox = useRef<HTMLDivElement>(null)
 
-  // prescription
   const [showRx, setShowRx] = useState(false)
   const [rx, setRx] = useState({ ...RX_EMPTY })
 
-  // receipt
   const [receipt, setReceipt] = useState<{ invoice: any; items: any[]; prescription: any } | null>(null)
 
   useEffect(() => {
@@ -271,12 +272,15 @@ export default function Sales(): JSX.Element {
         cyl = lens[0].cyl
       }
     }
+    const resolvedIsMulti = isMulti || (lens?.some((d) => d.add_power) ?? false)
     setCart((prev) => {
-      const f = prev.find((l) => l.variantId === v.variantId)
-      if (f) return prev.map((l) => (l.variantId === v.variantId ? { ...l, quantity: l.quantity + 1 } : l))
+      const key = lineDegreeKey({ isMulti: resolvedIsMulti, sph, cyl, sphL, addL, sphR, addR })
+      const f = prev.find((l) => l.variantId === v.variantId && lineDegreeKey(l) === key)
+      if (f) return prev.map((l) => (l.lineId === f.lineId ? { ...l, quantity: l.quantity + 1 } : l))
       return [
         ...prev,
         {
+          lineId: crypto.randomUUID(),
           variantId: v.variantId,
           name: v.name,
           sku: v.sku,
@@ -288,7 +292,7 @@ export default function Sales(): JSX.Element {
           lens,
           sph,
           cyl,
-          isMulti: isMulti || (lens?.some((d) => d.add_power) ?? false),
+          isMulti: resolvedIsMulti,
           sphL,
           addL,
           sellL: true,
@@ -300,8 +304,47 @@ export default function Sales(): JSX.Element {
     })
   }
 
-  function patch(id: number, p: Partial<CartLine>): void {
-    setCart((prev) => prev.map((l) => (l.variantId === id ? { ...l, ...p } : l)))
+  /** Gộp nhiều dòng (từ modal bán số lượng lớn) vào giỏ — cộng dồn nếu trùng đúng cùng độ, thêm dòng mới nếu là độ khác. */
+  function addBulkLines(product: VariantPick, lens: LensDeg[], specs: BulkLineSpec[]): void {
+    setCart((prev) => {
+      const next = [...prev]
+      for (const spec of specs) {
+        const key = lineDegreeKey(spec)
+        const idx = next.findIndex((l) => l.variantId === product.variantId && lineDegreeKey(l) === key)
+        if (idx >= 0) {
+          next[idx] = { ...next[idx], quantity: next[idx].quantity + spec.quantity }
+        } else {
+          next.push({
+            lineId: crypto.randomUUID(),
+            variantId: product.variantId,
+            name: product.name,
+            sku: product.sku,
+            lineType: 'Tròng',
+            quantity: spec.quantity,
+            unitPrice: product.salePrice || 0,
+            stock: product.stock,
+            isTrong: true,
+            lens,
+            sph: spec.sph,
+            cyl: spec.cyl,
+            isMulti: spec.isMulti,
+            sphL: spec.sphL,
+            addL: spec.addL,
+            sellL: spec.sellL,
+            sphR: spec.sphR,
+            addR: spec.addR,
+            sellR: spec.sellR
+          })
+        }
+      }
+      return next
+    })
+    setBulkOpen(false)
+    toast.success('Đã thêm vào giỏ', `${product.name} · ${specs.reduce((s, x) => s + x.quantity, 0)} sản phẩm theo nhiều độ`)
+  }
+
+  function patch(lineId: string, p: Partial<CartLine>): void {
+    setCart((prev) => prev.map((l) => (l.lineId === lineId ? { ...l, ...p } : l)))
   }
 
   const subtotal = cart.reduce((s, l) => s + lineTotal(l), 0)
@@ -337,7 +380,6 @@ export default function Sales(): JSX.Element {
         prescription: showRx ? rx : null,
         items: cart.flatMap((l) => {
           if (l.isMulti) {
-            // Mỗi mắt = 1 miếng riêng; đơn giá mỗi miếng = nửa giá cặp
             const half = l.unitPrice / 2
             const out: Record<string, unknown>[] = []
             if (l.sellL)
@@ -390,28 +432,37 @@ export default function Sales(): JSX.Element {
   }
 
   return (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-5">
-      {/* Trái: chọn sản phẩm + giỏ */}
+    <div className="grid grid-cols-1 gap-5 xl:grid-cols-5">
       <div className="space-y-4 xl:col-span-3">
         <div className="glass-card space-y-3 p-4">
           <CardTitle icon={ShoppingCart}>Chọn sản phẩm</CardTitle>
-          <div className="inline-flex gap-1 rounded-lg bg-white/5 p-1">
-            {(
-              [
-                ['gong', 'Gọng / Kính mát'],
-                ['trong', 'Tròng']
-              ] as ['gong' | 'trong', string][]
-            ).map(([k, label]) => (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex gap-1 rounded-lg bg-white/5 p-1">
+              {(
+                [
+                  ['gong', 'Gọng / Kính mát'],
+                  ['trong', 'Tròng']
+                ] as ['gong' | 'trong', string][]
+              ).map(([k, label]) => (
+                <button
+                  key={k}
+                  onClick={() => setPickKind(k)}
+                  className={`rounded-md px-4 py-1.5 text-sm font-medium transition ${
+                    pickKind === k ? 'bg-brand-500/30 text-white' : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {pickKind === 'trong' && (
               <button
-                key={k}
-                onClick={() => setPickKind(k)}
-                className={`rounded-md px-4 py-1.5 text-sm font-medium transition ${
-                  pickKind === k ? 'bg-brand-500/30 text-white' : 'text-slate-300 hover:text-white'
-                }`}
+                onClick={() => setBulkOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-accent-400/30 bg-accent-500/10 px-3 py-1.5 text-xs font-medium text-accent-300 hover:bg-accent-500/20"
               >
-                {label}
+                <Layers className="h-3.5 w-3.5" /> Bán số lượng lớn (nhiều độ)
               </button>
-            ))}
+            )}
           </div>
           <VariantPicker
             onPick={addToCart}
@@ -420,8 +471,8 @@ export default function Sales(): JSX.Element {
           />
           {pickKind === 'trong' && (
             <p className="text-xs text-slate-500">
-              Sau khi thêm tròng, chọn <b>số độ</b> ngay trên dòng trong giỏ (đơn tròng: Cận/Loạn — đa tròng: Cận/ADD theo từng
-              mắt) để trừ đúng tồn theo độ.
+              Thêm nhanh 1 độ: tìm rồi chọn <b>số độ</b> ngay trên dòng trong giỏ. Cần bán nhiều độ khác nhau cùng lúc (đại lý, số
+              lượng lớn): dùng nút <b>“Bán số lượng lớn”</b> ở trên.
             </p>
           )}
         </div>
@@ -440,7 +491,7 @@ export default function Sales(): JSX.Element {
           ) : (
             <div className="space-y-2">
               {cart.map((l) => (
-                <div key={l.variantId} className="rounded-xl glass p-3">
+                <div key={l.lineId} className="rounded-xl glass p-3">
                   <div className="flex items-start gap-2">
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-white">{l.name}</p>
@@ -449,7 +500,7 @@ export default function Sales(): JSX.Element {
                       </p>
                     </div>
                     <button
-                      onClick={() => setCart((prev) => prev.filter((x) => x.variantId !== l.variantId))}
+                      onClick={() => setCart((prev) => prev.filter((x) => x.lineId !== l.lineId))}
                       className="rounded-lg p-1.5 text-rose-300 hover:bg-rose-500/15"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -459,7 +510,7 @@ export default function Sales(): JSX.Element {
                     <select
                       className="input h-9 w-28 py-1"
                       value={l.lineType}
-                      onChange={(e) => patch(l.variantId, { lineType: e.target.value as LineType })}
+                      onChange={(e) => patch(l.lineId, { lineType: e.target.value as LineType })}
                     >
                       {LINE_TYPES.map((t) => (
                         <option key={t} value={t}>
@@ -477,18 +528,18 @@ export default function Sales(): JSX.Element {
                         const avail = availFor(l)
                         if (l.variantId && q > avail)
                           toast.error('Vượt tồn theo độ', `Độ đang chọn chỉ còn ${formatNumber(avail)} ${l.isMulti ? 'cặp' : 'cái'}`)
-                        patch(l.variantId, { quantity: q })
+                        patch(l.lineId, { quantity: q })
                       }}
                     />
                     <span className="text-slate-500">×</span>
                     <MoneyInput
                       className="input h-9 w-32 py-1 text-right"
                       value={l.unitPrice}
-                      onValue={(n) => patch(l.variantId, { unitPrice: n })}
+                      onValue={(n) => patch(l.lineId, { unitPrice: n })}
                     />
                     <span className="ml-auto text-sm font-semibold text-brand-200">{formatVND(lineTotal(l))}</span>
                   </div>
-                  {l.isTrong && <TrongDegPicker line={l} onPatch={(p) => patch(l.variantId, p)} />}
+                  {l.isTrong && <TrongDegPicker line={l} onPatch={(p) => patch(l.lineId, p)} />}
                 </div>
               ))}
             </div>
@@ -496,7 +547,6 @@ export default function Sales(): JSX.Element {
         </div>
       </div>
 
-      {/* Phải: khách + đơn kính + thanh toán */}
       <div className="space-y-4 xl:col-span-2">
         <div className="glass-card p-4">
           <CardTitle icon={UserPlus}>Khách hàng</CardTitle>
@@ -632,7 +682,6 @@ export default function Sales(): JSX.Element {
         </div>
       </div>
 
-      {/* Hóa đơn sau khi bán */}
       <Modal
         open={!!receipt}
         title="Thanh toán thành công"
@@ -648,10 +697,10 @@ export default function Sales(): JSX.Element {
           </>
         }
       >
-        {receipt && (
-          <Receipt invoice={receipt.invoice} items={receipt.items} prescription={receipt.prescription} />
-        )}
+        {receipt && <Receipt invoice={receipt.invoice} items={receipt.items} prescription={receipt.prescription} />}
       </Modal>
+
+      {bulkOpen && <BulkTrongModal onClose={() => setBulkOpen(false)} onConfirm={addBulkLines} />}
     </div>
   )
 }

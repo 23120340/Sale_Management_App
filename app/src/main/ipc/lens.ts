@@ -134,7 +134,7 @@ export function registerLens(): void {
     if (lensType === 'multi') {
       return { kind: 'multi' as const, items: findMissingMultiDegrees(db, productId) }
     }
-    return { kind: 'single' as const, items: findMissingSingleDegrees(db, productId) }
+    return { kind: 'single' as const, groups: findMissingSingleDegrees(db, productId) }
   })
 
   // Danh sách product_id (tròng) hiện có ít nhất 1 độ bị thiếu — dùng cho nút "Sắp hết hàng"
@@ -148,8 +148,12 @@ export function registerLens(): void {
       .all() as { id: number; lensType: string | null }[]
     const ids: number[] = []
     for (const p of products) {
-      const missing = p.lensType === 'multi' ? findMissingMultiDegrees(db, p.id) : findMissingSingleDegrees(db, p.id)
-      if (missing.length > 0) ids.push(p.id)
+      if (p.lensType === 'multi') {
+        if (findMissingMultiDegrees(db, p.id).length > 0) ids.push(p.id)
+      } else {
+        const g = findMissingSingleDegrees(db, p.id)
+        if (g.can.length + g.vien.length + g.canLoan.length + g.vienLoan.length > 0) ids.push(p.id)
+      }
     }
     return ids
   })

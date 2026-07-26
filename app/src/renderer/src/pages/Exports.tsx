@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Boxes, Receipt, Download } from 'lucide-react'
+import { Boxes, Receipt as ReceiptIcon, Download, Trash2 } from 'lucide-react'
 import DataTable, { type Column } from '../components/DataTable'
+import Modal from '../components/Modal'
 import SalesHistory from '../components/SalesHistory'
 import { useToast } from '../components/Toast'
 import { formatVND, formatNumber, formatDate, localISO } from '../lib/format'
@@ -31,6 +32,8 @@ function SoldItems(): JSX.Element {
   const [rows, setRows] = useState<SoldItemRow[]>([])
   const [loading, setLoading] = useState(true)
   const [exporting, setExporting] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState<SoldItemRow | null>(null)
+  const [deleting, setDeleting] = useState(false)
 
   async function exportExcel(): Promise<void> {
     if (!rows.length) {
@@ -79,6 +82,26 @@ function SoldItems(): JSX.Element {
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kind, from, to])
+
+  async function deleteInvoice(): Promise<void> {
+    if (!confirmDelete) return
+    setDeleting(true)
+    try {
+      const res = await window.api.sales.remove(confirmDelete.invoiceId)
+      if (res.ok) {
+        toast.success(
+          'Đã xóa hóa đơn',
+          res.restockedInventory ? `${confirmDelete.code} · Đã hoàn lại tồn kho` : confirmDelete.code ?? undefined
+        )
+        setConfirmDelete(null)
+        await load()
+      } else {
+        toast.error('Xóa thất bại', res.error)
+      }
+    } finally {
+      setDeleting(false)
+    }
+  }
 
   const totals = useMemo(() => {
     let qty = 0
@@ -130,7 +153,21 @@ function SoldItems(): JSX.Element {
     },
     { key: 'qty', header: 'SL', align: 'right', render: (r) => formatNumber(r.qty) },
     { key: 'unitPrice', header: 'Đơn giá', align: 'right', render: (r) => formatVND(r.unitPrice) },
-    { key: 'amount', header: 'Thành tiền', align: 'right', render: (r) => formatVND(r.amount) }
+    { key: 'amount', header: 'Thành tiền', align: 'right', render: (r) => formatVND(r.amount) },
+    {
+      key: 'actions',
+      header: '',
+      align: 'right',
+      render: (r) => (
+        <button
+          onClick={() => setConfirmDelete(r)}
+          className="rounded-lg p-2 text-rose-300 hover:bg-rose-500/15"
+          title="Xóa hóa đơn chứa dòng này (ghi nhầm)"
+        >
+          <Trash2 className="h-4 w-4" />
+        </button>
+      )
+    }
   ]
 
   return (
@@ -204,6 +241,38 @@ function SoldItems(): JSX.Element {
       </div>
 
       <DataTable columns={columns} rows={rows} loading={loading} rowKey={(r) => r.id} empty="Chưa có sản phẩm nào được bán" />
+
+      <Modal
+        open={!!confirmDelete}
+        title="Xóa hóa đơn ghi nhầm"
+        onClose={() => !deleting && setConfirmDelete(null)}
+        footer={
+          <>
+            <button className="btn-ghost" onClick={() => setConfirmDelete(null)} disabled={deleting}>
+              Hủy
+            </button>
+            <button
+              className="inline-flex items-center gap-2 rounded-lg bg-rose-500/80 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-500 disabled:opacity-60"
+              onClick={deleteInvoice}
+              disabled={deleting}
+            >
+              <Trash2 className="h-4 w-4" /> {deleting ? 'Đang xóa...' : 'Xác nhận xóa'}
+            </button>
+          </>
+        }
+      >
+        <p className="text-sm text-slate-300">
+          Xóa hẳn hóa đơn <span className="font-medium text-white">{confirmDelete?.code}</span> chứa dòng sản phẩm{' '}
+          <span className="font-medium text-white">{confirmDelete?.productName || confirmDelete?.lineType}</span>?
+        </p>
+        <p className="mt-2 text-xs text-amber-300">
+          Lưu ý: xóa sẽ xóa toàn bộ hóa đơn (có thể gồm nhiều sản phẩm khác), không chỉ riêng dòng này.
+        </p>
+        {(!confirmDelete?.source || confirmDelete.source === 'pos') && (
+          <p className="mt-2 text-sm text-amber-300">Tồn kho đã trừ khi tạo hóa đơn này sẽ được hoàn lại tự động.</p>
+        )}
+        <p className="mt-2 text-xs text-rose-300">Thao tác này không thể hoàn tác.</p>
+      </Modal>
     </div>
   )
 }
@@ -227,7 +296,7 @@ export default function Exports(): JSX.Element {
             tab === 'invoices' ? 'bg-brand-500/25 text-white' : 'text-slate-300 hover:text-white'
           }`}
         >
-          <Receipt className="h-4 w-4" /> Theo đơn hàng
+          <ReceiptIcon className="h-4 w-4" /> Theo đơn hàng
         </button>
       </div>
       {tab === 'items' ? <SoldItems /> : <SalesHistory />}

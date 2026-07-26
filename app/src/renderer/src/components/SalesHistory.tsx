@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Printer, Truck, Eye } from 'lucide-react'
+import { Printer, Truck, Eye, Trash2 } from 'lucide-react'
 import DataTable, { type Column } from './DataTable'
 import Modal from './Modal'
 import Receipt from './Receipt'
@@ -22,6 +22,8 @@ export default function SalesHistory(): JSX.Element {
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [detail, setDetail] = useState<{ invoice: any; items: any[]; prescription: any } | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState<SaleRow | null>(null)
+  const [deleting, setDeleting] = useState(false)
 
   async function load(): Promise<void> {
     setLoading(true)
@@ -48,6 +50,26 @@ export default function SalesHistory(): JSX.Element {
     await window.api.sales.setDelivered(r.id, true)
     toast.success('Đã đánh dấu đã giao', r.code ?? undefined)
     await load()
+  }
+
+  async function deleteInvoice(): Promise<void> {
+    if (!confirmDelete) return
+    setDeleting(true)
+    try {
+      const res = await window.api.sales.remove(confirmDelete.id)
+      if (res.ok) {
+        toast.success(
+          'Đã xóa hóa đơn',
+          res.restockedInventory ? `${confirmDelete.code} · Đã hoàn lại tồn kho` : confirmDelete.code ?? undefined
+        )
+        setConfirmDelete(null)
+        await load()
+      } else {
+        toast.error('Xóa thất bại', res.error)
+      }
+    } finally {
+      setDeleting(false)
+    }
   }
 
   const columns: Column<SaleRow>[] = [
@@ -84,9 +106,18 @@ export default function SalesHistory(): JSX.Element {
       header: '',
       align: 'right',
       render: (r) => (
-        <button onClick={() => view(r.id)} className="rounded-lg p-2 text-slate-300 hover:bg-white/10 hover:text-white">
-          <Eye className="h-4 w-4" />
-        </button>
+        <div className="flex items-center justify-end gap-1">
+          <button onClick={() => view(r.id)} className="rounded-lg p-2 text-slate-300 hover:bg-white/10 hover:text-white">
+            <Eye className="h-4 w-4" />
+          </button>
+          <button
+            onClick={() => setConfirmDelete(r)}
+            className="rounded-lg p-2 text-rose-300 hover:bg-rose-500/15"
+            title="Xóa hóa đơn (ghi nhầm)"
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
+        </div>
       )
     }
   ]
@@ -154,6 +185,21 @@ export default function SalesHistory(): JSX.Element {
         onClose={() => setDetail(null)}
         footer={
           <>
+            <button
+              className="mr-auto inline-flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm font-medium text-rose-200 hover:bg-rose-500/20"
+              onClick={() => {
+                if (!detail) return
+                setConfirmDelete({
+                  id: detail.invoice.id,
+                  code: detail.invoice.code,
+                  customerName: detail.invoice.customerName,
+                  source: detail.invoice.source
+                } as SaleRow)
+                setDetail(null)
+              }}
+            >
+              <Trash2 className="h-4 w-4" /> Xóa hóa đơn
+            </button>
             <button className="btn-ghost" onClick={() => setDetail(null)}>
               Đóng
             </button>
@@ -164,6 +210,35 @@ export default function SalesHistory(): JSX.Element {
         }
       >
         {detail && <Receipt invoice={detail.invoice} items={detail.items} prescription={detail.prescription} />}
+      </Modal>
+
+      <Modal
+        open={!!confirmDelete}
+        title="Xóa hóa đơn ghi nhầm"
+        onClose={() => !deleting && setConfirmDelete(null)}
+        footer={
+          <>
+            <button className="btn-ghost" onClick={() => setConfirmDelete(null)} disabled={deleting}>
+              Hủy
+            </button>
+            <button
+              className="inline-flex items-center gap-2 rounded-lg bg-rose-500/80 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-500 disabled:opacity-60"
+              onClick={deleteInvoice}
+              disabled={deleting}
+            >
+              <Trash2 className="h-4 w-4" /> {deleting ? 'Đang xóa...' : 'Xác nhận xóa'}
+            </button>
+          </>
+        }
+      >
+        <p className="text-sm text-slate-300">
+          Xóa hẳn hóa đơn <span className="font-medium text-white">{confirmDelete?.code}</span>
+          {confirmDelete?.customerName ? ` của ${confirmDelete.customerName}` : ''}?
+        </p>
+        {(!confirmDelete?.source || confirmDelete.source === 'pos') && (
+          <p className="mt-2 text-sm text-amber-300">Tồn kho đã trừ khi tạo hóa đơn này sẽ được hoàn lại tự động.</p>
+        )}
+        <p className="mt-2 text-xs text-rose-300">Thao tác này không thể hoàn tác.</p>
       </Modal>
     </div>
   )

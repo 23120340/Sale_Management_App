@@ -23,7 +23,7 @@ export function initDatabase(): void {
   dbInstance = drizzle(sqlite, { schema })
   seed(sqlite)
   // eslint-disable-next-line no-console
-  console.log('[DB] Đã khởi tạo CSDL tại:', dbPath)
+  console.log('[DB] Database initialized at:', dbPath)
 }
 
 /** Thêm cột mới cho CSDL đã tồn tại (idempotent). */
@@ -48,6 +48,23 @@ function migrate(sqlite: Database.Database): void {
   // Khóa duy nhất phải gồm cả add_power + eye (nếu không, đa tròng cùng Cận sẽ đụng nhau)
   sqlite.exec('DROP INDEX IF EXISTS idx_lens_stock_key')
   sqlite.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_lens_stock_key ON lens_stock(product_id, sph, cyl, add_power, eye)')
+
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS activity_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+      entity_type TEXT NOT NULL,
+      entity_id INTEGER,
+      entity_name TEXT,
+      action TEXT NOT NULL,
+      field TEXT,
+      old_value TEXT,
+      new_value TEXT,
+      note TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_activity_log_created ON activity_log(created_at);
+    CREATE INDEX IF NOT EXISTS idx_activity_log_entity ON activity_log(entity_type, entity_id);
+  `)
 }
 
 /** Drizzle instance (truy vấn có kiểu). */

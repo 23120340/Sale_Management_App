@@ -257,8 +257,24 @@ export default function Products(): JSX.Element {
 
   async function remove(r: ProductRow): Promise<void> {
     if (!window.confirm(`Xóa sản phẩm "${r.name}"? Bạn có thể hoàn tác ngay sau đó.`)) return
-    await window.api.products.remove(r.id)
+    const res = await window.api.products.remove(r.id)
     await load()
+
+    if (res.softDeleted) {
+      toast.notify(`"${r.name}" đã có lịch sử bán/nhập nên chuyển sang Ngừng kinh doanh (không xóa hẳn được)`, {
+        type: 'info',
+        action: {
+          label: 'Hoàn tác',
+          onClick: async () => {
+            await window.api.products.restore(r.id)
+            await load()
+            toast.success('Đã khôi phục sản phẩm', r.name)
+          }
+        }
+      })
+      return
+    }
+
     toast.notify(`Đã xóa "${r.name}"`, {
       type: 'info',
       action: {

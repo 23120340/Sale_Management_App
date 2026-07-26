@@ -8,6 +8,7 @@ import {
   Truck,
   BarChart3,
   Settings,
+  History,
   type LucideIcon
 } from 'lucide-react'
 
@@ -27,5 +28,6 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/customers', label: 'Khách hàng', icon: Users, desc: 'Hồ sơ khách & đơn kính' },
   { path: '/suppliers', label: 'Nhà cung cấp', icon: Truck, desc: 'Nhà cung cấp & thương hiệu' },
   { path: '/reports', label: 'Báo cáo', icon: BarChart3, desc: 'Doanh thu, lợi nhuận, bán chạy' },
+  { path: '/activity', label: 'Lịch sử hoạt động', icon: History, desc: 'Theo dõi thay đổi sản phẩm, tồn kho, hóa đơn' },
   { path: '/settings', label: 'Cài đặt', icon: Settings, desc: 'Hệ thống, sao lưu, người dùng' }
 ]

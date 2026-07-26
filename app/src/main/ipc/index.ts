@@ -12,6 +12,7 @@ import { registerImportDb } from './import'
 import { registerSettings } from './settings'
 import { registerLens } from './lens'
 import { registerSystemDb } from './system'
+import { registerActivity } from './activity'
 
 export function registerIpc(): void {
   registerSuppliers()
@@ -28,6 +29,7 @@ export function registerIpc(): void {
   registerSettings()
   registerLens()
   registerSystemDb()
+  registerActivity()
 }
 
 // Export riêng để main/index.ts gọi ở MỌI mode (kể cả client)

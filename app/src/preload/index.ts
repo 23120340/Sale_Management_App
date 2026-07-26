@@ -23,7 +23,8 @@ const api = {
     list: () => ipcRenderer.invoke('products:list'),
     create: (d: unknown) => ipcRenderer.invoke('products:create', d),
     update: (id: number, d: unknown) => ipcRenderer.invoke('products:update', id, d),
-    remove: (id: number) => ipcRenderer.invoke('products:delete', id)
+    remove: (id: number) => ipcRenderer.invoke('products:delete', id),
+    restore: (id: number) => ipcRenderer.invoke('products:restore', id)
   },
   inventory: {
     adjust: (args: unknown) => ipcRenderer.invoke('inventory:adjust', args)
@@ -42,7 +43,8 @@ const api = {
     get: (id: number) => ipcRenderer.invoke('sales:get', id),
     create: (d: unknown) => ipcRenderer.invoke('sales:create', d),
     setDelivered: (id: number, delivered: boolean) => ipcRenderer.invoke('sales:setDelivered', id, delivered),
-    undelivered: () => ipcRenderer.invoke('sales:undelivered')
+    undelivered: () => ipcRenderer.invoke('sales:undelivered'),
+    remove: (id: number) => ipcRenderer.invoke('sales:delete', id)
   },
   reports: {
     summary: (opts?: unknown) => ipcRenderer.invoke('reports:summary', opts)
@@ -90,10 +92,18 @@ const api = {
   },
   network: {
     getConfig: () => ipcRenderer.invoke('network:getConfig'),
-    setConfig: (cfg: { mode: 'server' | 'client'; serverHost?: string; port: number }) =>
+    setConfig: (cfg: { mode: 'server' | 'client' | 'standalone'; serverHost?: string; port: number }) =>
       ipcRenderer.invoke('network:setConfig', cfg),
     resetConfig: () => ipcRenderer.invoke('network:resetConfig'),
-    localIp: () => ipcRenderer.invoke('network:localIp')
+    localIp: () => ipcRenderer.invoke('network:localIp'),
+    onChanged: (cb: () => void) => {
+      const listener = (): void => cb()
+      ipcRenderer.on('network:changed', listener)
+      return () => ipcRenderer.removeListener('network:changed', listener)
+    }
+  },
+  activity: {
+    list: (opts?: unknown) => ipcRenderer.invoke('activity:list', opts)
   }
 }
 

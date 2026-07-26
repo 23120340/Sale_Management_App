@@ -15,6 +15,7 @@ export function startNetworkServer(port: number): void {
     req.on('end', async () => {
       try {
         const { channel, args } = JSON.parse(body || '{}') as { channel: string; args: unknown[] }
+        console.log('[Network][Server] Request received:', channel)
         const handler = handlerRegistry.get(channel)
         if (!handler) {
           res.writeHead(404, { 'Content-Type': 'application/json' })
@@ -31,7 +32,7 @@ export function startNetworkServer(port: number): void {
     })
   })
   server.listen(port, '0.0.0.0', () => {
-    console.log(`[Network] Server đang chạy tại cổng ${port}`)
+    console.log(`[Network] Server running on port ${port}`)
   })
   serverInstance = server
 }
