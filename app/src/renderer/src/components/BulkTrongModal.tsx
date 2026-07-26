@@ -249,7 +249,7 @@ export default function BulkTrongModal({ onClose, onConfirm }: Props): JSX.Eleme
                     return (
                       <div key={key} className="flex items-center gap-2 rounded-lg bg-white/5 px-2 py-1.5">
                         <span className="flex-1 text-xs text-slate-300">
-                          Cận {fmtPow(c.sph)} · ADD {fmtPow(c.add)}
+                          {fmtPow(c.sph)} / {fmtPow(c.add)}
                         </span>
                         <span className={`text-xs ${q > c.quantity ? 'text-rose-300' : 'text-slate-500'}`}>Còn {c.quantity}</span>
                         <input
@@ -274,7 +274,7 @@ export default function BulkTrongModal({ onClose, onConfirm }: Props): JSX.Eleme
                     return (
                       <div key={key} className="flex items-center gap-2 rounded-lg bg-white/5 px-2 py-1.5">
                         <span className="flex-1 text-xs text-slate-300">
-                          Cận {fmtPow(c.sph)} · ADD {fmtPow(c.add)}
+                          {fmtPow(c.sph)} / {fmtPow(c.add)}
                         </span>
                         <span className={`text-xs ${q > c.quantity ? 'text-rose-300' : 'text-slate-500'}`}>Còn {c.quantity}</span>
                         <input

@@ -127,14 +127,14 @@ function TrongDegPicker({ line, onPatch }: { line: CartLine; onPatch: (p: Partia
           <select className="input h-8 w-24 py-0.5 text-xs" value={curSph ?? ''} disabled={!sell} onChange={(e) => setSph(e.target.value)}>
             {sphOpts.map((s) => (
               <option key={s} value={s}>
-                Cận {fmtPow(s)}
+                Độ trên {fmtPow(s)}
               </option>
             ))}
           </select>
           <select className="input h-8 w-24 py-0.5 text-xs" value={curAdd ?? ''} disabled={!sell} onChange={(e) => setAdd(e.target.value)}>
             {addOpts.map((a) => (
               <option key={a} value={a}>
-                ADD {fmtPow(a)}
+                Độ dưới {fmtPow(a)}
               </option>
             ))}
           </select>

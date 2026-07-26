@@ -15,7 +15,7 @@ const SOURCE_LABEL: Record<string, string> = {
 }
 
 function degText(r: SoldItemRow): string {
-  if (r.addPower || r.eye) return `Cận ${r.sph ?? '—'} · ADD ${r.addPower ?? '—'}${r.eye ? ` (${r.eye})` : ''}`
+  if (r.addPower || r.eye) return `${r.sph ?? '—'} / ${r.addPower ?? '—'}${r.eye ? ` (${r.eye})` : ''}`
   if (r.sph || r.cyl) return `${r.sph ?? '—'} / ${r.cyl ?? '—'}`
   return ''
 }
@@ -140,7 +140,7 @@ function SoldItems(): JSX.Element {
       render: (r) =>
         r.addPower || r.eye ? (
           <span className="text-xs text-accent-300">
-            Cận {r.sph ?? '—'} · ADD {r.addPower ?? '—'}
+            {r.sph ?? '—'} / {r.addPower ?? '—'}
             {r.eye ? ` (${r.eye})` : ''}
           </span>
         ) : r.sph || r.cyl ? (
