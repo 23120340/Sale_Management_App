@@ -90,6 +90,35 @@ declare global {
     qty: number
   }
 
+  interface StockInDetail {
+    stockIn: {
+      id: number
+      date: string | null
+      total: number
+      note: string | null
+      createdAt: string | null
+      supplierId: number | null
+      supplierName: string | null
+    }
+    items: {
+      id: number
+      variantId: number
+      quantity: number
+      costPrice: number
+      amount: number
+      productId: number
+      productName: string
+      sku: string | null
+      sph: string | null
+      cyl: string | null
+      addPower: string | null
+      eye: string | null
+      brandName: string | null
+      categoryName: string | null
+      categoryGroup: string | null
+    }[]
+  }
+
   interface SaleRow {
     id: number
     code: string | null
@@ -175,7 +204,7 @@ declare global {
   interface ActivityLogRow {
     id: number
     created_at: string
-    entity_type: 'product' | 'inventory' | 'invoice'
+    entity_type: 'product' | 'inventory' | 'invoice' | 'stock_in'
     entity_id: number | null
     entity_name: string | null
     action: 'create' | 'update' | 'delete' | 'adjust'
@@ -221,6 +250,7 @@ declare global {
       }
       stockIn: {
         list: () => Promise<StockInRow[]>
+        get: (id: number) => Promise<StockInDetail | null>
         create: (d: Record<string, unknown>) => Promise<{ id: number; total: number }>
       }
       sales: {
@@ -242,6 +272,11 @@ declare global {
       lens: {
         byProduct: (productId: number) => Promise<LensStockRow[]>
         addStock: (args: { productId: number; sph: string; cyl?: string; addPower?: string; eye?: string; delta: number }) => Promise<{ ok: boolean }>
+        addStockBatch: (args: {
+          productId: number
+          entries: { sph: string; cyl?: string; addPower?: string; eye?: string; delta: number }[]
+          note?: string | null
+        }) => Promise<{ ok: boolean; stockInId: number | null; total: number }>
         setStock: (args: { productId: number; sph: string; cyl?: string; addPower?: string; eye?: string; qty: number }) => Promise<{ ok: boolean }>
         matchProducts: (opts: { group?: string; sph?: string; cyl?: string }) => Promise<number[]>
         missingDegrees: (args: { productId: number; lensType: string | null }) => Promise<
@@ -288,6 +323,7 @@ declare global {
         version: () => Promise<string>
         userDataPath: () => Promise<string>
         openUserData: () => Promise<{ ok: boolean }>
+        selectLogo: () => Promise<{ ok: boolean; path?: string }>
         exportExcel: (payload: {
           defaultName?: string
           sheets: { name: string; rows: Record<string, unknown>[] }[]

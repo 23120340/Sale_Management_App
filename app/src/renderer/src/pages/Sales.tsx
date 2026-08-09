@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Trash2, CreditCard, UserPlus, Search, Glasses, Eye, Printer, ShoppingCart, ShoppingBag, Wallet, Layers } from 'lucide-react'
 import VariantPicker from '../components/VariantPicker'
 import MoneyInput from '../components/MoneyInput'
@@ -8,6 +8,7 @@ import Receipt from '../components/Receipt'
 import BulkTrongModal, { type BulkLineSpec } from '../components/BulkTrongModal'
 import { useToast } from '../components/Toast'
 import { formatVND, formatNumber, localISO } from '../lib/format'
+import { commitLensPowerInput } from '../lib/lensPowerInput'
 
 type LineType = 'Gọng' | 'Tròng' | 'Kính mát' | 'Khác'
 const LINE_TYPES: LineType[] = ['Gọng', 'Tròng', 'Kính mát', 'Khác']
@@ -200,6 +201,7 @@ function TrongDegPicker({ line, onPatch }: { line: CartLine; onPatch: (p: Partia
 export default function Sales(): JSX.Element {
   const toast = useToast()
   const [cart, setCart] = useState<CartLine[]>([])
+  const [quantityDrafts, setQuantityDrafts] = useState<Record<string, string>>({})
   const [discount, setDiscount] = useState(0)
   const [payment, setPayment] = useState(PAYMENTS[0])
   const [pickKind, setPickKind] = useState<'gong' | 'trong'>('gong')
@@ -217,6 +219,29 @@ export default function Sales(): JSX.Element {
 
   const [showRx, setShowRx] = useState(false)
   const [rx, setRx] = useState({ ...RX_EMPTY })
+
+  function commitRxPower(key: keyof typeof rx): void {
+    setRx((cur) => {
+      const next = { ...cur }
+      commitLensPowerInput(String(next[key] ?? ''), (value) => {
+        next[key] = value
+      })
+      return next
+    })
+  }
+
+  function rxPowerHandlers(key: keyof typeof rx): {
+    onBlur?: () => void
+    onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void
+  } {
+    if (!['sphOd', 'cylOd', 'addOd', 'sphOs', 'cylOs', 'addOs'].includes(key)) return {}
+    return {
+      onBlur: () => commitRxPower(key),
+      onKeyDown: (event) => {
+        if (event.key === 'Enter') commitRxPower(key)
+      }
+    }
+  }
 
   const [receipt, setReceipt] = useState<{ invoice: any; items: any[]; prescription: any } | null>(null)
 
@@ -347,11 +372,43 @@ export default function Sales(): JSX.Element {
     setCart((prev) => prev.map((l) => (l.lineId === lineId ? { ...l, ...p } : l)))
   }
 
+  function removeCartLine(lineId: string): void {
+    setCart((prev) => prev.filter((x) => x.lineId !== lineId))
+    setQuantityDrafts((prev) => {
+      if (!(lineId in prev)) return prev
+      const next = { ...prev }
+      delete next[lineId]
+      return next
+    })
+  }
+
+  function setLineQuantity(line: CartLine, quantity: number): void {
+    const parsed = Math.floor(Number(quantity))
+    const q = Number.isFinite(parsed) && parsed > 0 ? parsed : 1
+    const avail = availFor(line)
+    if (line.variantId && q > avail)
+      toast.error('Vượt tồn theo độ', `Độ đang chọn chỉ còn ${formatNumber(avail)} ${line.isMulti ? 'cặp' : 'cái'}`)
+    patch(line.lineId, { quantity: q })
+  }
+
+  function commitQuantity(line: CartLine, raw?: string): void {
+    const text = raw ?? quantityDrafts[line.lineId] ?? String(line.quantity)
+    const parsed = Math.floor(Number(text))
+    setLineQuantity(line, Number.isFinite(parsed) && parsed > 0 ? parsed : 1)
+    setQuantityDrafts((prev) => {
+      if (!(line.lineId in prev)) return prev
+      const next = { ...prev }
+      delete next[line.lineId]
+      return next
+    })
+  }
+
   const subtotal = cart.reduce((s, l) => s + lineTotal(l), 0)
   const finalTotal = Math.max(0, subtotal - discount)
 
   function resetAll(): void {
     setCart([])
+    setQuantityDrafts({})
     setDiscount(0)
     setNote('')
     setCustName('')
@@ -500,7 +557,7 @@ export default function Sales(): JSX.Element {
                       </p>
                     </div>
                     <button
-                      onClick={() => setCart((prev) => prev.filter((x) => x.lineId !== l.lineId))}
+                      onClick={() => removeCartLine(l.lineId)}
                       className="rounded-lg p-1.5 text-rose-300 hover:bg-rose-500/15"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -520,15 +577,20 @@ export default function Sales(): JSX.Element {
                     </select>
                     <input
                       className="input h-9 w-16 py-1 text-center"
-                      type="number"
-                      min={1}
-                      value={l.quantity}
+                      type="text"
+                      inputMode="numeric"
+                      value={quantityDrafts[l.lineId] ?? String(l.quantity)}
                       onChange={(e) => {
-                        const q = Math.max(1, Math.floor(Number(e.target.value) || 1))
-                        const avail = availFor(l)
-                        if (l.variantId && q > avail)
-                          toast.error('Vượt tồn theo độ', `Độ đang chọn chỉ còn ${formatNumber(avail)} ${l.isMulti ? 'cặp' : 'cái'}`)
-                        patch(l.lineId, { quantity: q })
+                        const raw = e.target.value
+                        if (!/^\d*$/.test(raw)) return
+                        setQuantityDrafts((prev) => ({ ...prev, [l.lineId]: raw }))
+                        if (raw === '') return
+                        const parsed = Math.floor(Number(raw))
+                        setLineQuantity(l, Number.isFinite(parsed) && parsed > 0 ? parsed : 1)
+                      }}
+                      onBlur={() => commitQuantity(l)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') commitQuantity(l)
                       }}
                     />
                     <span className="text-slate-500">×</span>
@@ -623,6 +685,7 @@ export default function Sales(): JSX.Element {
                         className="input h-9 px-2 py-1 text-center"
                         value={rx[key]}
                         onChange={(e) => setRx({ ...rx, [key]: e.target.value })}
+                        {...rxPowerHandlers(key)}
                       />
                     )
                   })}

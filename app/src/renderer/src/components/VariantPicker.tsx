@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type KeyboardEvent } from 'react'
 import { Search, Building2 } from 'lucide-react'
 import { formatVND, formatNumber } from '../lib/format'
+import { commitLensPowerInput } from '../lib/lensPowerInput'
 
 interface Props {
   onPick: (v: VariantPick) => void
@@ -18,6 +19,18 @@ export default function VariantPicker({ onPick, placeholder = 'Tìm theo tên / 
   const [loading, setLoading] = useState(false)
 
   const isTrong = kind === 'trong'
+
+  function powerInputHandlers(value: string, setValue: (value: string) => void): {
+    onBlur: () => void
+    onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void
+  } {
+    return {
+      onBlur: () => commitLensPowerInput(value, setValue),
+      onKeyDown: (event) => {
+        if (event.key === 'Enter') commitLensPowerInput(value, setValue)
+      }
+    }
+  }
 
   useEffect(() => {
     if (!isTrong) window.api.variants.companies().then(setCompanies).catch(console.error)
@@ -71,8 +84,8 @@ export default function VariantPicker({ onPick, placeholder = 'Tìm theo tên / 
       {isTrong && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-slate-400">Lọc theo độ còn hàng:</span>
-          <input className="input h-9 w-28 py-1" placeholder="Cận (vd -2.5)" value={sphHas} onChange={(e) => setSphHas(e.target.value)} />
-          <input className="input h-9 w-28 py-1" placeholder="Loạn (vd -0.5)" value={cylHas} onChange={(e) => setCylHas(e.target.value)} />
+          <input className="input h-9 w-28 py-1" placeholder="Cận (vd -2.5)" value={sphHas} onChange={(e) => setSphHas(e.target.value)} {...powerInputHandlers(sphHas, setSphHas)} />
+          <input className="input h-9 w-28 py-1" placeholder="Loạn (vd -0.5)" value={cylHas} onChange={(e) => setCylHas(e.target.value)} {...powerInputHandlers(cylHas, setCylHas)} />
           {(sphHas || cylHas) && (
             <button onClick={() => { setSphHas(''); setCylHas('') }} className="text-xs text-slate-400 hover:text-white">
               Xóa

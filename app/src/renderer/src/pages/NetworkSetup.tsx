@@ -1,26 +1,46 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { User, Server, Laptop } from 'lucide-react'
 
 export default function NetworkSetup(): JSX.Element {
   const [mode, setMode] = useState<'server' | 'client' | null>(null)
   const [host, setHost] = useState('')
   const [saving, setSaving] = useState(false)
+  const hostRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (mode === 'client') {
+      const t = window.setTimeout(() => hostRef.current?.focus(), 50)
+      return () => window.clearTimeout(t)
+    }
+    return undefined
+  }, [mode])
 
   async function confirmServer(): Promise<void> {
     setSaving(true)
-    await window.api.network.setConfig({ mode: 'server', port: 4321 })
-    // App sẽ tự relaunch, không cần làm gì thêm
+    try {
+      await window.api.network.setConfig({ mode: 'server', port: 4321 })
+    } finally {
+      setSaving(false)
+    }
   }
 
   async function confirmClient(): Promise<void> {
     if (!host.trim()) return
     setSaving(true)
-    await window.api.network.setConfig({ mode: 'client', serverHost: host.trim(), port: 4321 })
+    try {
+      await window.api.network.setConfig({ mode: 'client', serverHost: host.trim(), port: 4321 })
+    } finally {
+      setSaving(false)
+    }
   }
 
   async function confirmStandalone(): Promise<void> {
     setSaving(true)
-    window.api.network.setConfig({ mode: 'standalone', port: 4321 })
+    try {
+      await window.api.network.setConfig({ mode: 'standalone', port: 4321 })
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
@@ -31,17 +51,17 @@ export default function NetworkSetup(): JSX.Element {
 
         {!mode && (
           <div className="grid grid-cols-2 gap-3">
-            <button onClick={() => confirmStandalone()} className="glass flex flex-col items-center gap-2 rounded-xl p-5 hover:bg-white/10">
-                <User className="h-8 w-8 text-brand-300" />
-                <span className="font-medium text-white">Một mình</span>
-                <span className="text-xs text-slate-400">Không dùng mạng</span>
+            <button disabled={saving} onClick={confirmStandalone} className="glass flex flex-col items-center gap-2 rounded-xl p-5 hover:bg-white/10 disabled:opacity-60">
+              <User className="h-8 w-8 text-brand-300" />
+              <span className="font-medium text-white">Một mình</span>
+              <span className="text-xs text-slate-400">Không dùng mạng</span>
             </button>
-            <button onClick={() => setMode('server')} className="glass flex flex-col items-center gap-2 rounded-xl p-5 hover:bg-white/10">
+            <button disabled={saving} onClick={() => setMode('server')} className="glass flex flex-col items-center gap-2 rounded-xl p-5 hover:bg-white/10 disabled:opacity-60">
               <Server className="h-8 w-8 text-brand-300" />
               <span className="font-medium text-white">Máy chủ</span>
               <span className="text-xs text-slate-400">Lưu dữ liệu chính</span>
             </button>
-            <button onClick={() => setMode('client')} className="glass flex flex-col items-center gap-2 rounded-xl p-5 hover:bg-white/10">
+            <button disabled={saving} onClick={() => setMode('client')} className="glass col-span-2 flex flex-col items-center gap-2 rounded-xl p-5 hover:bg-white/10 disabled:opacity-60">
               <Laptop className="h-8 w-8 text-brand-300" />
               <span className="font-medium text-white">Máy khách</span>
               <span className="text-xs text-slate-400">Kết nối tới máy chủ</span>
@@ -55,19 +75,23 @@ export default function NetworkSetup(): JSX.Element {
             <button className="btn-primary w-full" disabled={saving} onClick={confirmServer}>
               {saving ? 'Đang thiết lập...' : 'Xác nhận làm Máy chủ'}
             </button>
-            <button className="btn-ghost w-full" onClick={() => setMode(null)}>Quay lại</button>
+            <button className="btn-ghost w-full" disabled={saving} onClick={() => setMode(null)}>
+              Quay lại
+            </button>
           </div>
         )}
 
         {mode === 'client' && (
-          <div className="space-y-3">
-            <label className="text-sm text-slate-300">Địa chỉ IP của Máy chủ (xem ở màn Cài đặt trên máy chủ)</label>
-            <input className="input" placeholder="VD: 192.168.1.10" value={host} onChange={(e) => setHost(e.target.value)} />
-            <button className="btn-primary w-full" disabled={saving || !host.trim()} onClick={confirmClient}>
+          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); confirmClient() }}>
+            <label className="text-sm text-slate-300">Địa chỉ IP của Máy chủ</label>
+            <input ref={hostRef} className="input" placeholder="VD: 192.168.1.10" value={host} onChange={(e) => setHost(e.target.value)} />
+            <button className="btn-primary w-full" disabled={saving || !host.trim()} type="submit">
               {saving ? 'Đang kết nối...' : 'Xác nhận làm Máy khách'}
             </button>
-            <button className="btn-ghost w-full" onClick={() => setMode(null)}>Quay lại</button>
-          </div>
+            <button className="btn-ghost w-full" disabled={saving} type="button" onClick={() => setMode(null)}>
+              Quay lại
+            </button>
+          </form>
         )}
       </div>
     </div>

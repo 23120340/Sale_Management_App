@@ -1,6 +1,7 @@
 import { ipcMain, dialog } from 'electron'
 import * as XLSX from 'xlsx'
 import { rawDb } from '../db'
+import { setLensStockQuantity } from '../lib/lens'
 import { parsePrescription } from '../lib/prescriptions'
 
 /* ------------------------------- helpers ------------------------------- */
@@ -564,10 +565,6 @@ function importLensMatrices(wb: XLSX.WorkBook): number {
       "SELECT id, name FROM products WHERE category_id IN (SELECT id FROM categories WHERE group_name='Tròng') AND IFNULL(lens_type,'') <> 'multi'"
     )
     .all() as { id: number; name: string }[]
-  const insLens = db.prepare(
-    `INSERT INTO lens_stock (product_id, sph, cyl, add_power, eye, quantity) VALUES (?, ?, ?, '', '', ?)
-     ON CONFLICT(product_id, sph, cyl, add_power, eye) DO UPDATE SET quantity = excluded.quantity`
-  )
   let n = 0
   for (const name of wb.SheetNames) {
     const m = parseLensMatrix(wb.Sheets[name])
@@ -575,7 +572,7 @@ function importLensMatrices(wb: XLSX.WorkBook): number {
     const p = matchTrongProduct(name, products)
     if (!p) continue
     for (const c of m) {
-      insLens.run(p.id, String(c.sph), String(c.cyl), c.qty)
+      setLensStockQuantity(db, { productId: p.id, sph: c.sph, cyl: c.cyl }, c.qty)
       n++
     }
   }
@@ -649,10 +646,6 @@ function importMultiLensMatrices(wb: XLSX.WorkBook): number {
   const products = db
     .prepare("SELECT id, name FROM products WHERE category_id IN (SELECT id FROM categories WHERE group_name='Tròng')")
     .all() as { id: number; name: string }[]
-  const insLens = db.prepare(
-    `INSERT INTO lens_stock (product_id, sph, cyl, add_power, eye, quantity) VALUES (?, ?, '', ?, ?, ?)
-     ON CONFLICT(product_id, sph, cyl, add_power, eye) DO UPDATE SET quantity = excluded.quantity`
-  )
   const markMulti = db.prepare("UPDATE products SET lens_type = 'multi' WHERE id = ?")
   let n = 0
   for (const name of wb.SheetNames) {
@@ -662,7 +655,7 @@ function importMultiLensMatrices(wb: XLSX.WorkBook): number {
     if (!p) continue
     markMulti.run(p.id)
     for (const c of m) {
-      insLens.run(p.id, c.sph, c.add, c.eye, c.qty)
+      setLensStockQuantity(db, { productId: p.id, sph: c.sph, addPower: c.add, eye: c.eye }, c.qty)
       n++
     }
   }

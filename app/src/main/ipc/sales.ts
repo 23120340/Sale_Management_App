@@ -1,6 +1,6 @@
 import { ipcMain } from 'electron'
 import { rawDb } from '../db'
-import { resyncTrongInventory } from '../lib/lens'
+import { adjustLensStockQuantity, resyncTrongInventory } from '../lib/lens'
 import { hasPrescription } from '../lib/prescriptions'
 import { logActivity } from '../lib/activityLog'
 
@@ -93,19 +93,7 @@ export function registerSales(): void {
       // Gọng/kính mát: trừ thẳng inventory (không cho âm)
       const updInv = db.prepare('UPDATE inventory SET quantity = MAX(0, quantity - ?) WHERE variant_id = ?')
       // Đơn tròng: trừ theo Cận/Loạn (khớp theo trị số, không cho âm)
-      const lensDec = db.prepare(
-        `UPDATE lens_stock SET quantity = MAX(0, quantity - @qty)
-         WHERE product_id = (SELECT product_id FROM variants WHERE id = @variantId)
-           AND add_power = '' AND eye = ''
-           AND CAST(sph AS REAL) = CAST(@sph AS REAL) AND CAST(cyl AS REAL) = CAST(@cyl AS REAL)`
-      )
       // Đa/hai tròng: trừ theo Cận × ADD × mắt (mỗi mắt là 1 miếng riêng)
-      const lensDecMulti = db.prepare(
-        `UPDATE lens_stock SET quantity = MAX(0, quantity - @qty)
-         WHERE product_id = (SELECT product_id FROM variants WHERE id = @variantId)
-           AND cyl = '' AND eye = @eye
-           AND CAST(sph AS REAL) = CAST(@sph AS REAL) AND CAST(add_power AS REAL) = CAST(@addPower AS REAL)`
-      )
       const getPid = db.prepare('SELECT product_id AS pid FROM variants WHERE id = ?')
       const trongProducts = new Set<number>()
       const rx = (p.prescription ?? {}) as Record<string, unknown>
@@ -144,12 +132,12 @@ export function registerSales(): void {
         })
         if (!it.variantId) continue
         if (isTrong) {
+          const pid = getPid.get(it.variantId) as { pid: number } | undefined
           // Trừ tồn theo số độ; tồn loại tròng sẽ được resync = SUM(lens_stock) sau vòng lặp
           if (sph != null) {
-            if (isMulti) lensDecMulti.run({ qty, variantId: it.variantId, sph, addPower, eye })
-            else if (cyl != null) lensDec.run({ qty, variantId: it.variantId, sph, cyl })
+            if (isMulti && pid) adjustLensStockQuantity(db, { productId: pid.pid, sph, addPower, eye }, -qty)
+            else if (cyl != null && pid) adjustLensStockQuantity(db, { productId: pid.pid, sph, cyl }, -qty)
           }
-          const pid = getPid.get(it.variantId) as { pid: number } | undefined
           if (pid) trongProducts.add(pid.pid)
         } else {
           updInv.run(qty, it.variantId)
@@ -321,18 +309,6 @@ export function registerSales(): void {
 
       if (isPos) {
         const addInv = db.prepare('UPDATE inventory SET quantity = quantity + ? WHERE variant_id = ?')
-        const lensInc = db.prepare(
-          `UPDATE lens_stock SET quantity = quantity + @qty
-           WHERE product_id = (SELECT product_id FROM variants WHERE id = @variantId)
-             AND add_power = '' AND eye = ''
-             AND CAST(sph AS REAL) = CAST(@sph AS REAL) AND CAST(cyl AS REAL) = CAST(@cyl AS REAL)`
-        )
-        const lensIncMulti = db.prepare(
-          `UPDATE lens_stock SET quantity = quantity + @qty
-           WHERE product_id = (SELECT product_id FROM variants WHERE id = @variantId)
-             AND cyl = '' AND eye = @eye
-             AND CAST(sph AS REAL) = CAST(@sph AS REAL) AND CAST(add_power AS REAL) = CAST(@addPower AS REAL)`
-        )
         const getPid = db.prepare('SELECT product_id AS pid FROM variants WHERE id = ?')
         const trongProducts = new Set<number>()
 
@@ -340,10 +316,12 @@ export function registerSales(): void {
           if (!it.variant_id) continue
           const isTrong = it.line_type === 'Tròng'
           if (isTrong) {
-            if (it.eye) {
-              lensIncMulti.run({ qty: it.quantity, variantId: it.variant_id, sph: it.sph, addPower: it.add_power, eye: it.eye })
+            if (it.eye && it.sph != null && it.add_power != null) {
+              const pid = getPid.get(it.variant_id) as { pid: number } | undefined
+              if (pid) adjustLensStockQuantity(db, { productId: pid.pid, sph: it.sph, addPower: it.add_power, eye: it.eye }, it.quantity)
             } else if (it.sph != null && it.cyl != null) {
-              lensInc.run({ qty: it.quantity, variantId: it.variant_id, sph: it.sph, cyl: it.cyl })
+              const pid = getPid.get(it.variant_id) as { pid: number } | undefined
+              if (pid) adjustLensStockQuantity(db, { productId: pid.pid, sph: it.sph, cyl: it.cyl }, it.quantity)
             }
             const pid = getPid.get(it.variant_id) as { pid: number } | undefined
             if (pid) trongProducts.add(pid.pid)

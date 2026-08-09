@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Plus, Pencil, Trash2, Search, AlertTriangle } from 'lucide-react'
 import DataTable, { type Column } from '../components/DataTable'
@@ -8,6 +8,7 @@ import MoneyInput from '../components/MoneyInput'
 import { useToast } from '../components/Toast'
 import { formatNumber, formatVND } from '../lib/format'
 import MissingDegreesModal from '../components/MissingDegreesModal'
+import { commitLensPowerInput } from '../lib/lensPowerInput'
 
 interface FormState {
   name: string
@@ -97,6 +98,18 @@ export default function Products(): JSX.Element {
   const [degGroup, setDegGroup] = useState('')
   const [degSph, setDegSph] = useState('')
   const [degCyl, setDegCyl] = useState('')
+
+  function powerInputHandlers(value: string, setValue: (value: string) => void): {
+    onBlur: () => void
+    onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void
+  } {
+    return {
+      onBlur: () => commitLensPowerInput(value, setValue),
+      onKeyDown: (event) => {
+        if (event.key === 'Enter') commitLensPowerInput(value, setValue)
+      }
+    }
+  }
   const [degIds, setDegIds] = useState<number[] | null>(null)
   // Tròng: danh sách sản phẩm đang thiếu số độ (dùng cho nút "Sắp hết hàng")
   const [trongMissingIds, setTrongMissingIds] = useState<number[]>([])
@@ -473,6 +486,7 @@ export default function Products(): JSX.Element {
               placeholder="SPH (-cận/+viễn)"
               value={degSph}
               onChange={(e) => setDegSph(e.target.value)}
+              {...powerInputHandlers(degSph, setDegSph)}
               title="Lọc theo độ Cận (âm) hoặc Viễn (dương) cụ thể"
             />
             <input
@@ -480,6 +494,7 @@ export default function Products(): JSX.Element {
               placeholder="Loạn (vd -1)"
               value={degCyl}
               onChange={(e) => setDegCyl(e.target.value)}
+              {...powerInputHandlers(degCyl, setDegCyl)}
               title="Lọc theo độ Loạn cụ thể (CYL)"
             />
           </>

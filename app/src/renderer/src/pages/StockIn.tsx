@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Trash2, Save, PackagePlus, Pencil, RotateCcw, PlusCircle } from 'lucide-react'
+import { Trash2, Save, PackagePlus, Pencil, RotateCcw, PlusCircle, Eye } from 'lucide-react'
 import DataTable, { type Column } from '../components/DataTable'
 import VariantPicker from '../components/VariantPicker'
 import LensStockModal from '../components/LensStockModal'
+import Modal from '../components/Modal'
 import MoneyInput from '../components/MoneyInput'
 import { useToast } from '../components/Toast'
 import { formatVND, formatNumber, formatDate, localISO } from '../lib/format'
@@ -52,6 +53,8 @@ export default function StockIn(): JSX.Element {
   const [creating, setCreating] = useState(false)
   // nhập tròng theo số độ (mở modal số độ)
   const [lensModal, setLensModal] = useState<{ id: number; name: string; lensType: string | null; targetQty?: number } | null>(null)
+  const [detail, setDetail] = useState<StockInDetail | null>(null)
+  const [detailLoading, setDetailLoading] = useState(false)
 
   async function load(): Promise<void> {
     setLoading(true)
@@ -151,7 +154,23 @@ export default function StockIn(): JSX.Element {
     setLines((prev) => prev.map((l) => (l.variantId === variantId ? { ...l, ...p } : l)))
   }
 
+  async function openDetail(id: number): Promise<void> {
+    setDetail(null)
+    setDetailLoading(true)
+    try {
+      setDetail(await window.api.stockIn.get(id))
+    } finally {
+      setDetailLoading(false)
+    }
+  }
+
   const total = lines.reduce((s, l) => s + l.quantity * l.costPrice, 0)
+
+  function lensDegreeLabel(item: StockInDetail['items'][number]): string {
+    if (!item.sph && !item.cyl && !item.addPower && !item.eye) return ''
+    if (item.addPower) return `${item.eye ? `${item.eye} ` : ''}${item.sph ?? '0'} / ADD ${item.addPower}`
+    return `${item.sph ?? '0'} / CYL ${item.cyl ?? '0'}`
+  }
 
   async function save(): Promise<void> {
     if (lines.length === 0) return
@@ -178,7 +197,17 @@ export default function StockIn(): JSX.Element {
     { key: 'date', header: 'Ngày', render: (r) => formatDate(r.date) },
     { key: 'supplierName', header: 'Nhà cung cấp', render: (r) => r.supplierName || '—' },
     { key: 'qty', header: 'SL', align: 'right', render: (r) => formatNumber(r.qty) },
-    { key: 'total', header: 'Tổng tiền', align: 'right', render: (r) => formatVND(r.total) }
+    { key: 'total', header: 'Tổng tiền', align: 'right', render: (r) => formatVND(r.total) },
+    {
+      key: 'actions',
+      header: '',
+      align: 'right',
+      render: (r) => (
+        <button className="rounded-lg p-2 text-slate-300 hover:bg-white/10 hover:text-white" onClick={() => openDetail(r.id)} title="Xem chi tiết phiếu nhập">
+          <Eye className="h-4 w-4" />
+        </button>
+      )
+    }
   ]
 
   return (
@@ -463,6 +492,67 @@ export default function StockIn(): JSX.Element {
         <h2 className="text-2xl text-white">Phiếu nhập gần đây</h2>
         <DataTable columns={histCols} rows={history} loading={loading} rowKey={(r) => r.id} empty="Chưa có phiếu nhập nào" />
       </div>
+
+      <Modal
+        open={!!detail || detailLoading}
+        title={detail ? `Chi tiết PN${String(detail.stockIn.id).padStart(5, '0')}` : 'Chi tiết phiếu nhập'}
+        onClose={() => setDetail(null)}
+        width="max-w-4xl"
+      >
+        {detailLoading && !detail ? (
+          <p className="py-8 text-center text-sm text-slate-500">Đang tải...</p>
+        ) : detail ? (
+          <div className="space-y-4">
+            <div className="grid gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-sm sm:grid-cols-4">
+              <div>
+                <p className="text-xs text-slate-500">Ngày nhập</p>
+                <p className="font-medium text-white">{formatDate(detail.stockIn.date)}</p>
+              </div>
+              <div>
+                <p className="text-xs text-slate-500">Nhà cung cấp</p>
+                <p className="font-medium text-white">{detail.stockIn.supplierName || '---'}</p>
+              </div>
+              <div>
+                <p className="text-xs text-slate-500">Tổng số lượng</p>
+                <p className="font-medium text-white">{formatNumber(detail.items.reduce((s, it) => s + it.quantity, 0))}</p>
+              </div>
+              <div>
+                <p className="text-xs text-slate-500">Tổng tiền</p>
+                <p className="font-medium text-brand-200">{formatVND(detail.stockIn.total)}</p>
+              </div>
+              {detail.stockIn.note && <p className="text-xs text-slate-400 sm:col-span-4">Ghi chú: {detail.stockIn.note}</p>}
+            </div>
+            <div className="overflow-hidden rounded-xl border border-white/10">
+              <table className="w-full text-sm">
+                <thead className="bg-white/[0.04] text-xs uppercase text-slate-400">
+                  <tr>
+                    <th className="px-3 py-2 text-left">Sản phẩm</th>
+                    <th className="px-3 py-2 text-left">Mã</th>
+                    <th className="px-3 py-2 text-left">Độ</th>
+                    <th className="px-3 py-2 text-right">SL</th>
+                    <th className="px-3 py-2 text-right">Giá nhập</th>
+                    <th className="px-3 py-2 text-right">Thành tiền</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {detail.items.map((it) => (
+                    <tr key={it.id} className="border-t border-white/5">
+                      <td className="px-3 py-2 text-white">{it.productName}</td>
+                      <td className="px-3 py-2 text-slate-400">{it.sku || '---'}</td>
+                      <td className="px-3 py-2 text-slate-300">{lensDegreeLabel(it) || '---'}</td>
+                      <td className="px-3 py-2 text-right text-white">{formatNumber(it.quantity)}</td>
+                      <td className="px-3 py-2 text-right text-slate-300">{formatVND(it.costPrice)}</td>
+                      <td className="px-3 py-2 text-right font-medium text-brand-200">{formatVND(it.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : (
+          <p className="py-8 text-center text-sm text-slate-500">Không tìm thấy phiếu nhập.</p>
+        )}
+      </Modal>
 
       {lensModal && (
         <LensStockModal

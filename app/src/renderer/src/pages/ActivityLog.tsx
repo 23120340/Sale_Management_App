@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
-import { History, Package, Boxes, Receipt } from 'lucide-react'
+import { History, Package, Boxes, Receipt, PackagePlus } from 'lucide-react'
 import DataTable, { type Column } from '../components/DataTable'
 import { formatDate } from '../lib/format'
 
 const ENTITY_LABEL: Record<string, { label: string; icon: typeof Package; cls: string }> = {
   product: { label: 'Sản phẩm', icon: Package, cls: 'bg-brand-500/20 text-brand-100' },
   inventory: { label: 'Tồn kho', icon: Boxes, cls: 'bg-amber-500/20 text-amber-200' },
-  invoice: { label: 'Hóa đơn', icon: Receipt, cls: 'bg-rose-500/20 text-rose-200' }
+  invoice: { label: 'Hóa đơn', icon: Receipt, cls: 'bg-rose-500/20 text-rose-200' },
+  stock_in: { label: 'Nhập kho', icon: PackagePlus, cls: 'bg-emerald-500/20 text-emerald-200' }
 }
 
 const ACTION_LABEL: Record<string, string> = {
@@ -80,6 +81,11 @@ export default function ActivityLog(): JSX.Element {
         ) : (
           <span className="text-xs text-slate-500">{r.note || '—'}</span>
         )
+    },
+    {
+      key: 'note',
+      header: 'Chi tiết',
+      render: (r) => <span className="text-xs text-slate-400">{r.note || '—'}</span>
     }
   ]
 
@@ -93,6 +99,7 @@ export default function ActivityLog(): JSX.Element {
             <option value="product">Sản phẩm</option>
             <option value="inventory">Tồn kho</option>
             <option value="invoice">Hóa đơn</option>
+            <option value="stock_in">Nhập kho</option>
           </select>
         </div>
         <div>

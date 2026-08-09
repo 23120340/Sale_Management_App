@@ -1,5 +1,6 @@
 import { ipcMain } from 'electron'
 import { rawDb } from '../db'
+import { parseLensPower } from '../lib/lens'
 
 export function registerVariants(): void {
   // Danh sách biến thể để chọn nhanh; lọc theo công ty (supplierId) và/hoặc từ khóa.
@@ -21,12 +22,18 @@ export function registerVariants(): void {
     // lọc tròng theo số độ cận (chỉ hiện loại tròng còn hàng ở độ đó)
     const oo = o as { sphHas?: string | null; cylHas?: string | null }
     if (oo.sphHas) {
-      where.push('EXISTS (SELECT 1 FROM lens_stock ls WHERE ls.product_id = p.id AND ls.sph = ? AND ls.quantity > 0)')
-      params.push(String(oo.sphHas))
+      const sph = parseLensPower(oo.sphHas)
+      if (sph != null) {
+        where.push('EXISTS (SELECT 1 FROM lens_stock ls WHERE ls.product_id = p.id AND CAST(ls.sph AS REAL) = ? AND ls.quantity > 0)')
+        params.push(sph)
+      }
     }
     if (oo.cylHas) {
-      where.push('EXISTS (SELECT 1 FROM lens_stock ls2 WHERE ls2.product_id = p.id AND ls2.cyl = ? AND ls2.quantity > 0)')
-      params.push(String(oo.cylHas))
+      const cyl = parseLensPower(oo.cylHas)
+      if (cyl != null) {
+        where.push('EXISTS (SELECT 1 FROM lens_stock ls2 WHERE ls2.product_id = p.id AND CAST(ls2.cyl AS REAL) = ? AND ls2.quantity > 0)')
+        params.push(cyl)
+      }
     }
     if (o.keyword && String(o.keyword).trim()) {
       const kw = `%${String(o.keyword).trim()}%`

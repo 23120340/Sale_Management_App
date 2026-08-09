@@ -1,5 +1,173 @@
 import type Database from 'better-sqlite3'
 
+export interface LensStockKeyInput {
+  productId: number
+  sph: unknown
+  cyl?: unknown
+  addPower?: unknown
+  eye?: unknown
+}
+
+export interface LensStockKey {
+  productId: number
+  sph: string
+  cyl: string
+  addPower: string
+  eye: string
+}
+
+export interface LensStockSummaryRow {
+  sph: string
+  cyl: string
+  add_power: string
+  eye: string
+  quantity: number
+}
+
+interface LensStockDbRow {
+  id: number
+  sph: string
+  cyl: string
+  add_power: string
+  eye: string
+  quantity: number
+}
+
+function cleanPowerText(value: unknown): string {
+  return String(value ?? '')
+    .trim()
+    .replace(/[\u2212\u2013\u2014]/g, '-')
+    .replace(',', '.')
+    .replace(/\s+/g, '')
+}
+
+export function parseLensPower(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? round2(value) : null
+  const raw = cleanPowerText(value)
+  if (!raw) return null
+  const s = raw.startsWith('+') ? raw.slice(1) : raw
+  if (!/^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(s)) return null
+  const n = Number(s)
+  return Number.isFinite(n) ? round2(n) : null
+}
+
+export function normalizeLensPower(value: unknown, emptyValue = ''): string {
+  const raw = cleanPowerText(value)
+  if (!raw) return emptyValue
+  const n = parseLensPower(raw)
+  if (n == null) return raw.startsWith('+') ? raw.slice(1) : raw
+  if (n === 0 || Object.is(n, -0)) return '0'
+  return String(n)
+}
+
+function normalizeEye(value: unknown): string {
+  return String(value ?? '').trim().toUpperCase()
+}
+
+export function normalizeLensStockKey(input: LensStockKeyInput): LensStockKey {
+  const addPower = normalizeLensPower(input.addPower, '')
+  const eye = normalizeEye(input.eye)
+  const isMulti = addPower !== '' || eye !== ''
+  return {
+    productId: Number(input.productId),
+    sph: normalizeLensPower(input.sph, '0'),
+    cyl: isMulti ? '' : normalizeLensPower(input.cyl ?? '0', '0'),
+    addPower,
+    eye
+  }
+}
+
+function lensStockMapKey(key: Omit<LensStockKey, 'productId'>): string {
+  return `${key.sph}|${key.cyl}|${key.addPower}|${key.eye}`
+}
+
+function rowMatchesKey(row: LensStockDbRow, key: LensStockKey): boolean {
+  if (normalizeLensPower(row.sph, '0') !== key.sph) return false
+
+  const rowAddPower = normalizeLensPower(row.add_power, '')
+  const rowEye = normalizeEye(row.eye)
+  if (key.addPower !== '' || key.eye !== '') {
+    return rowAddPower === key.addPower && rowEye === key.eye
+  }
+
+  return rowAddPower === '' && rowEye === '' && normalizeLensPower(row.cyl ?? '0', '0') === key.cyl
+}
+
+function lensRowsForKey(db: Database.Database, key: LensStockKey): LensStockDbRow[] {
+  const rows = db
+    .prepare('SELECT id, sph, cyl, add_power, eye, quantity FROM lens_stock WHERE product_id = ?')
+    .all(key.productId) as LensStockDbRow[]
+  return rows.filter((row) => rowMatchesKey(row, key))
+}
+
+function writeLensStockQuantity(db: Database.Database, key: LensStockKey, qty: number): void {
+  const deleteRow = db.prepare('DELETE FROM lens_stock WHERE id = ?')
+  for (const row of lensRowsForKey(db, key)) deleteRow.run(row.id)
+
+  if (qty <= 0) return
+  db.prepare(
+    `INSERT INTO lens_stock (product_id, sph, cyl, add_power, eye, quantity)
+     VALUES (@productId, @sph, @cyl, @addPower, @eye, @qty)
+     ON CONFLICT(product_id, sph, cyl, add_power, eye) DO UPDATE SET quantity = @qty`
+  ).run({ ...key, qty })
+}
+
+export function getLensStockQuantity(db: Database.Database, input: LensStockKeyInput): number {
+  const key = normalizeLensStockKey(input)
+  return lensRowsForKey(db, key).reduce((sum, row) => sum + (Number(row.quantity) || 0), 0)
+}
+
+export function setLensStockQuantity(
+  db: Database.Database,
+  input: LensStockKeyInput,
+  qty: number
+): { key: LensStockKey; oldQty: number; newQty: number } {
+  const key = normalizeLensStockKey(input)
+  const oldQty = lensRowsForKey(db, key).reduce((sum, row) => sum + (Number(row.quantity) || 0), 0)
+  const newQty = Math.max(0, Math.round(Number(qty) || 0))
+  writeLensStockQuantity(db, key, newQty)
+  return { key, oldQty, newQty }
+}
+
+export function adjustLensStockQuantity(
+  db: Database.Database,
+  input: LensStockKeyInput,
+  delta: number
+): { key: LensStockKey; oldQty: number; newQty: number } {
+  const key = normalizeLensStockKey(input)
+  const oldQty = lensRowsForKey(db, key).reduce((sum, row) => sum + (Number(row.quantity) || 0), 0)
+  const newQty = Math.max(0, oldQty + Math.round(Number(delta) || 0))
+  writeLensStockQuantity(db, key, newQty)
+  return { key, oldQty, newQty }
+}
+
+export function normalizeLensStockRows(rows: LensStockSummaryRow[]): LensStockSummaryRow[] {
+  const grouped = new Map<string, LensStockSummaryRow>()
+  for (const row of rows) {
+    const key = normalizeLensStockKey({
+      productId: 0,
+      sph: row.sph,
+      cyl: row.cyl,
+      addPower: row.add_power,
+      eye: row.eye
+    })
+    const mapKey = lensStockMapKey(key)
+    const current = grouped.get(mapKey)
+    if (current) current.quantity += Number(row.quantity) || 0
+    else grouped.set(mapKey, { sph: key.sph, cyl: key.cyl, add_power: key.addPower, eye: key.eye, quantity: Number(row.quantity) || 0 })
+  }
+
+  return [...grouped.values()]
+    .filter((row) => row.quantity !== 0)
+    .sort(
+      (a, b) =>
+        (parseLensPower(a.add_power) ?? 0) - (parseLensPower(b.add_power) ?? 0) ||
+        a.eye.localeCompare(b.eye) ||
+        (parseLensPower(a.cyl) ?? 0) - (parseLensPower(b.cyl) ?? 0) ||
+        (parseLensPower(a.sph) ?? 0) - (parseLensPower(b.sph) ?? 0)
+    )
+}
+
 /** Đồng bộ tồn của 1 loại tròng = tổng tồn theo độ (lens_stock), không cho âm. */
 export function resyncTrongInventory(db: Database.Database, productId: number): void {
   const total = (
@@ -89,12 +257,12 @@ export function findMissingSingleDegrees(db: Database.Database, productId: numbe
   const haveAstig = new Map<string, number>() // key: sph|cyl
 
   for (const r of rows) {
-    const cylNum = r.cyl ? Number(r.cyl) : 0
+    const cylNum = parseLensPower(r.cyl) ?? 0
     if (!cylNum) {
-      const k = keyOf(Number(r.sph))
+      const k = keyOf(parseLensPower(r.sph) ?? 0)
       haveNoAstig.set(k, (haveNoAstig.get(k) ?? 0) + r.quantity)
     } else {
-      const key = `${keyOf(Number(r.sph))}|${keyOf(cylNum)}`
+      const key = `${keyOf(parseLensPower(r.sph) ?? 0)}|${keyOf(cylNum)}`
       haveAstig.set(key, (haveAstig.get(key) ?? 0) + r.quantity)
     }
   }
@@ -155,14 +323,18 @@ export function findMissingMultiDegrees(db: Database.Database, productId: number
   const have = new Map<string, number>() // key: sph|addPower|eye
 
   for (const r of rows) {
-    sphSet.add(r.sph)
-    addSet.add(r.addPower)
-    const key = `${r.sph}|${r.addPower}|${r.eye}`
+    const sph = normalizeLensPower(r.sph, '0')
+    const addPower = normalizeLensPower(r.addPower, '')
+    const eye = normalizeEye(r.eye)
+    if (eye !== 'L' && eye !== 'R') continue
+    sphSet.add(sph)
+    addSet.add(addPower)
+    const key = `${sph}|${addPower}|${eye}`
     have.set(key, (have.get(key) ?? 0) + r.quantity)
   }
 
-  const sphs = [...sphSet].sort((a, b) => parseFloat(a) - parseFloat(b))
-  const adds = [...addSet].sort((a, b) => parseFloat(a) - parseFloat(b))
+  const sphs = [...sphSet].sort((a, b) => (parseLensPower(a) ?? 0) - (parseLensPower(b) ?? 0))
+  const adds = [...addSet].sort((a, b) => (parseLensPower(a) ?? 0) - (parseLensPower(b) ?? 0))
 
   const missing: MissingMultiDegree[] = []
   for (const addPower of adds) {

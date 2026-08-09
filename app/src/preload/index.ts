@@ -35,6 +35,7 @@ const api = {
   },
   stockIn: {
     list: () => ipcRenderer.invoke('stockin:list'),
+    get: (id: number) => ipcRenderer.invoke('stockin:get', id),
     create: (d: unknown) => ipcRenderer.invoke('stockin:create', d)
   },
   sales: {
@@ -56,6 +57,7 @@ const api = {
   lens: {
     byProduct: (productId: number) => ipcRenderer.invoke('lens:byProduct', productId),
     addStock: (args: unknown) => ipcRenderer.invoke('lens:addStock', args),
+    addStockBatch: (args: unknown) => ipcRenderer.invoke('lens:addStockBatch', args),
     setStock: (args: unknown) => ipcRenderer.invoke('lens:setStock', args),
     matchProducts: (opts: unknown) => ipcRenderer.invoke('lens:matchProducts', opts),
     missingDegrees: (args: unknown) => ipcRenderer.invoke('lens:missingDegrees', args),
@@ -85,6 +87,7 @@ const api = {
     version: () => ipcRenderer.invoke('system:version'),
     userDataPath: () => ipcRenderer.invoke('system:userDataPath'),
     openUserData: () => ipcRenderer.invoke('system:openUserData'),
+    selectLogo: () => ipcRenderer.invoke('system:selectLogo'),
     exportExcel: (payload: unknown) => ipcRenderer.invoke('export:toExcel', payload),
     resetData: () => ipcRenderer.invoke('data:reset'),
     backupData: () => ipcRenderer.invoke('system:backupData'),

@@ -3,6 +3,7 @@ import { FolderOpen, Database, ShieldCheck, Info, SlidersHorizontal, Save, Store
 import ImportPanel from '../components/ImportPanel'
 import CardTitle from '../components/CardTitle'
 import { useToast } from '../components/Toast'
+import defaultLogoUrl from '../assets/tq-logo.svg'
 
 export default function Settings(): JSX.Element {
   const toast = useToast()
@@ -15,8 +16,30 @@ export default function Settings(): JSX.Element {
   const [backingUp, setBackingUp] = useState(false)
   const [confirmRestore, setConfirmRestore] = useState(false)
   const [restoring, setRestoring] = useState(false)
+  const [confirmNetworkReset, setConfirmNetworkReset] = useState(false)
   const [netCfg, setNetCfg] = useState<{ mode: string | null; serverHost?: string; port: number } | null>(null)
   const [localIp, setLocalIp] = useState<string | null>(null)
+  const [logoPreviewFailed, setLogoPreviewFailed] = useState(false)
+
+  function logoSrc(path?: string): string | null {
+    if (!path) return null
+    if (path.startsWith('file://')) return path
+    return encodeURI(`file:///${path.replace(/\\/g, '/')}`)
+  }
+
+  async function chooseLogo(): Promise<void> {
+    const res = await window.api.system.selectLogo()
+    if (!res.ok || !res.path) return
+    setVal('shopLogoPath', res.path)
+    await window.api.settings.set('shopLogoPath', res.path)
+    toast.success('Đã cập nhật logo cửa hàng')
+  }
+
+  async function removeLogo(): Promise<void> {
+    setVal('shopLogoPath', '')
+    await window.api.settings.set('shopLogoPath', '')
+    toast.notify('Đã bỏ logo cửa hàng', { type: 'info' })
+  }
 
   async function backupData(): Promise<void> {
     setBackingUp(true)
@@ -68,15 +91,22 @@ export default function Settings(): JSX.Element {
     window.api.network.localIp().then(setLocalIp)
   }, [])
 
+  useEffect(() => {
+    setLogoPreviewFailed(false)
+  }, [settings.shopLogoPath])
+
   function setVal(key: string, value: string): void {
     setSettings((s) => ({ ...s, [key]: value }))
   }
+
+  const previewLogo = logoSrc(settings.shopLogoPath)
+  const previewLogoSrc = previewLogo && !logoPreviewFailed ? previewLogo : defaultLogoUrl
 
   async function saveSettings(): Promise<void> {
     setSavingSettings(true)
     try {
       await Promise.all(
-        ['lowStockThreshold', 'reorderPoint', 'shopName', 'shopPhone', 'shopAddress'].map((k) =>
+        ['lowStockThreshold', 'reorderPoint', 'shopName', 'shopPhone', 'shopAddress', 'shopLogoPath'].map((k) =>
           window.api.settings.set(k, settings[k] ?? '')
         )
       )
@@ -125,6 +155,25 @@ export default function Settings(): JSX.Element {
           <input className="input" placeholder="Tên cửa hàng" value={settings.shopName ?? ''} onChange={(e) => setVal('shopName', e.target.value)} />
           <input className="input" placeholder="Điện thoại" value={settings.shopPhone ?? ''} onChange={(e) => setVal('shopPhone', e.target.value)} />
           <input className="input" placeholder="Địa chỉ" value={settings.shopAddress ?? ''} onChange={(e) => setVal('shopAddress', e.target.value)} />
+        </div>
+        <div className="mt-4 rounded-xl border border-white/10 bg-white/[0.03] p-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="grid h-16 w-16 place-items-center overflow-hidden rounded-xl border border-white/10 bg-ink-900/70">
+              <img src={previewLogoSrc} className="h-full w-full object-contain" onError={() => setLogoPreviewFailed(true)} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-white">Logo cửa hàng</p>
+              <p className="truncate text-xs text-slate-400">{settings.shopLogoPath || 'Chưa chọn logo'}</p>
+            </div>
+            <button className="btn-ghost" onClick={chooseLogo}>
+              <FolderOpen className="h-4 w-4" /> Chọn logo
+            </button>
+            {settings.shopLogoPath && (
+              <button className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-200 hover:bg-rose-500/20" onClick={removeLogo}>
+                <Trash2 className="inline h-4 w-4" /> Bỏ logo
+              </button>
+            )}
+          </div>
         </div>
         <button className="btn-primary mt-4" onClick={saveSettings} disabled={savingSettings}>
           <Save className="h-4 w-4" /> {savingSettings ? 'Đang lưu...' : 'Lưu cài đặt'}
@@ -258,15 +307,27 @@ export default function Settings(): JSX.Element {
             Đang kết nối tới máy chủ: <code className="rounded bg-ink-900/60 px-2 py-1 text-brand-200">{netCfg.serverHost}</code>
           </p>
         )}
-        <button
-          className="btn-ghost"
-          onClick={async () => {
-            if (confirm('Đổi chế độ kết nối mạng?')) await window.api.network.resetConfig()
-            // Không cần window.location.reload() thủ công nữa — main process tự win.reload()
-          }}
-        >
-          Đổi chế độ mạng
-        </button>
+        {!confirmNetworkReset ? (
+          <button className="btn-ghost" onClick={() => setConfirmNetworkReset(true)}>
+            Đổi chế độ mạng
+          </button>
+        ) : (
+          <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3">
+            <span className="text-sm text-amber-100">Chọn lại chế độ kết nối cho máy này?</span>
+            <button
+              className="inline-flex items-center gap-2 rounded-lg bg-amber-500/80 px-3 py-1.5 text-sm font-semibold text-white hover:bg-amber-500"
+              onClick={async () => {
+                await window.api.network.resetConfig()
+                setConfirmNetworkReset(false)
+              }}
+            >
+              Xác nhận
+            </button>
+            <button className="btn-ghost" onClick={() => setConfirmNetworkReset(false)}>
+              Hủy
+            </button>
+          </div>
+        )}
       </div>
     </div>
   )

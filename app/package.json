@@ -1,6 +1,6 @@
 {
   "name": "quan-ly-mat-kinh",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "description": "Phần mềm quản lý bán hàng cho cửa hàng mắt kính",
   "main": "./out/main/index.js",
   "author": "SaleManagementApp",

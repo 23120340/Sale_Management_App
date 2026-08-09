@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type KeyboardEvent } from 'react'
 import { PackagePlus, Search } from 'lucide-react'
 import Modal from './Modal'
 import VariantPicker from './VariantPicker'
 import { formatNumber } from '../lib/format'
+import { commitLensPowerInput } from '../lib/lensPowerInput'
 
 interface LensDeg {
   sph: string
@@ -57,8 +58,23 @@ export default function BulkTrongModal({ onClose, onConfirm }: Props): JSX.Eleme
   const [qtyLeft, setQtyLeft] = useState<Record<string, string>>({})
   const [qtyRight, setQtyRight] = useState<Record<string, string>>({})
   const [targetQty, setTargetQty] = useState('')
-  const [search, setSearch] = useState('')
+  const [singleSphSearch, setSingleSphSearch] = useState('')
+  const [singleCylSearch, setSingleCylSearch] = useState('')
+  const [multiSphSearch, setMultiSphSearch] = useState('')
+  const [multiAddSearch, setMultiAddSearch] = useState('')
   const [hideEmpty, setHideEmpty] = useState(true)
+
+  function powerInputHandlers(value: string, setValue: (value: string) => void): {
+    onBlur: () => void
+    onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void
+  } {
+    return {
+      onBlur: () => commitLensPowerInput(value, setValue),
+      onKeyDown: (event) => {
+        if (event.key === 'Enter') commitLensPowerInput(value, setValue)
+      }
+    }
+  }
 
   async function pick(v: VariantPick): Promise<void> {
     setLoading(true)
@@ -71,7 +87,10 @@ export default function BulkTrongModal({ onClose, onConfirm }: Props): JSX.Eleme
       setQtySingle({})
       setQtyLeft({})
       setQtyRight({})
-      setSearch('')
+      setSingleSphSearch('')
+      setSingleCylSearch('')
+      setMultiSphSearch('')
+      setMultiAddSearch('')
     } finally {
       setLoading(false)
     }
@@ -109,9 +128,9 @@ export default function BulkTrongModal({ onClose, onConfirm }: Props): JSX.Eleme
         const key = `${c.sph}|${c.cyl}`
         if (Number(qtySingle[key]) > 0) return true
         if (hideEmpty && c.quantity <= 0) return false
-        return matchesSearch(c.sph, search) || matchesSearch(c.cyl, search)
+        return matchesSearch(c.sph, singleSphSearch) && matchesSearch(c.cyl, singleCylSearch)
       }),
-    [singleCombos, search, hideEmpty, qtySingle]
+    [singleCombos, singleSphSearch, singleCylSearch, hideEmpty, qtySingle]
   )
   const leftCombos = useMemo(
     () =>
@@ -119,9 +138,9 @@ export default function BulkTrongModal({ onClose, onConfirm }: Props): JSX.Eleme
         const key = `${c.sph}|${c.add}`
         if (Number(qtyLeft[key]) > 0) return true
         if (hideEmpty && c.quantity <= 0) return false
-        return matchesSearch(c.sph, search) || matchesSearch(c.add, search)
+        return matchesSearch(c.sph, multiSphSearch) && matchesSearch(c.add, multiAddSearch)
       }),
-    [leftCombosAll, search, hideEmpty, qtyLeft]
+    [leftCombosAll, multiSphSearch, multiAddSearch, hideEmpty, qtyLeft]
   )
   const rightCombos = useMemo(
     () =>
@@ -129,9 +148,9 @@ export default function BulkTrongModal({ onClose, onConfirm }: Props): JSX.Eleme
         const key = `${c.sph}|${c.add}`
         if (Number(qtyRight[key]) > 0) return true
         if (hideEmpty && c.quantity <= 0) return false
-        return matchesSearch(c.sph, search) || matchesSearch(c.add, search)
+        return matchesSearch(c.sph, multiSphSearch) && matchesSearch(c.add, multiAddSearch)
       }),
-    [rightCombosAll, search, hideEmpty, qtyRight]
+    [rightCombosAll, multiSphSearch, multiAddSearch, hideEmpty, qtyRight]
   )
 
   const totalEntered = useMemo(() => {
@@ -223,14 +242,27 @@ export default function BulkTrongModal({ onClose, onConfirm }: Props): JSX.Eleme
                 </span>
               )}
             </div>
-            <div className="relative ml-auto min-w-[160px] flex-1">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
-              <input
-                className="input h-8 w-full py-0.5 pl-8 text-xs"
-                placeholder="Tìm số độ (VD: -2, 1.75...)"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
+            <div className="ml-auto grid min-w-[260px] flex-1 grid-cols-2 gap-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+                <input
+                  className="input h-8 w-full py-0.5 pl-8 text-xs"
+                  placeholder={isMulti ? 'Độ trên (SPH)' : 'Cận/Viễn (SPH)'}
+                  value={isMulti ? multiSphSearch : singleSphSearch}
+                  onChange={(e) => (isMulti ? setMultiSphSearch(e.target.value) : setSingleSphSearch(e.target.value))}
+                  {...(isMulti ? powerInputHandlers(multiSphSearch, setMultiSphSearch) : powerInputHandlers(singleSphSearch, setSingleSphSearch))}
+                />
+              </div>
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+                <input
+                  className="input h-8 w-full py-0.5 pl-8 text-xs"
+                  placeholder={isMulti ? 'Độ dưới (ADD)' : 'Loạn (CYL)'}
+                  value={isMulti ? multiAddSearch : singleCylSearch}
+                  onChange={(e) => (isMulti ? setMultiAddSearch(e.target.value) : setSingleCylSearch(e.target.value))}
+                  {...(isMulti ? powerInputHandlers(multiAddSearch, setMultiAddSearch) : powerInputHandlers(singleCylSearch, setSingleCylSearch))}
+                />
+              </div>
             </div>
             <label className="flex items-center gap-1.5 whitespace-nowrap text-xs text-slate-400">
               <input type="checkbox" className="h-3.5 w-3.5 accent-brand-500" checked={hideEmpty} onChange={(e) => setHideEmpty(e.target.checked)} />

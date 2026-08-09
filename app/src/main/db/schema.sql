@@ -86,7 +86,11 @@ CREATE TABLE IF NOT EXISTS stock_in_items (
   variant_id  INTEGER NOT NULL REFERENCES variants(id),
   quantity    INTEGER NOT NULL DEFAULT 0,
   cost_price  REAL NOT NULL DEFAULT 0,
-  amount      REAL NOT NULL DEFAULT 0
+  amount      REAL NOT NULL DEFAULT 0,
+  sph         TEXT,
+  cyl         TEXT,
+  add_power   TEXT,
+  eye         TEXT
 );
 
 CREATE TABLE IF NOT EXISTS customers (

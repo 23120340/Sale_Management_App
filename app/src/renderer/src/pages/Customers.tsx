@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type KeyboardEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Plus, Pencil, Trash2, Search, Users, Glasses } from 'lucide-react'
 import DataTable, { type Column } from '../components/DataTable'
@@ -6,6 +6,7 @@ import Modal from '../components/Modal'
 import UndeliveredOrders from '../components/UndeliveredOrders'
 import { useToast } from '../components/Toast'
 import { formatNumber } from '../lib/format'
+import { commitLensPowerInput } from '../lib/lensPowerInput'
 
 type FormState = {
   name: string
@@ -37,6 +38,29 @@ export default function Customers(): JSX.Element {
   const [saving, setSaving] = useState(false)
   const [rxList, setRxList] = useState<RxRow[]>([])
   const [rxForm, setRxForm] = useState({ ...RX_EMPTY })
+
+  function commitRxPower(key: keyof typeof rxForm): void {
+    setRxForm((cur) => {
+      const next = { ...cur }
+      commitLensPowerInput(String(next[key] ?? ''), (value) => {
+        next[key] = value
+      })
+      return next
+    })
+  }
+
+  function rxPowerHandlers(key: keyof typeof rxForm): {
+    onBlur?: () => void
+    onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void
+  } {
+    if (!['sphOd', 'cylOd', 'addOd', 'sphOs', 'cylOs', 'addOs'].includes(key)) return {}
+    return {
+      onBlur: () => commitRxPower(key),
+      onKeyDown: (event) => {
+        if (event.key === 'Enter') commitRxPower(key)
+      }
+    }
+  }
 
   async function load(keyword = ''): Promise<void> {
     setLoading(true)
@@ -256,7 +280,7 @@ export default function Customers(): JSX.Element {
                     const key = (f + (eye === 'od' ? 'Od' : 'Os')) as keyof typeof rxForm
                     return (
                       <input key={f} className="input h-9 px-2 py-1 text-center"
-                        value={rxForm[key]} onChange={(e) => setRxForm({ ...rxForm, [key]: e.target.value })} />
+                        value={rxForm[key]} onChange={(e) => setRxForm({ ...rxForm, [key]: e.target.value })} {...rxPowerHandlers(key)} />
                     )
                   })}
                 </div>

@@ -18,7 +18,7 @@ export default function App(): JSX.Element {
 
   useEffect(() => {
     const refresh = (): void => {
-      window.api.network.getConfig().then((cfg) => setConfigured(!!cfg.mode))
+      window.api.network.getConfig().then((cfg) => setConfigured(!!cfg.mode && (cfg.mode !== 'client' || !!cfg.serverHost?.trim())))
     }
     refresh()
     const unsubscribe = window.api.network.onChanged(refresh)

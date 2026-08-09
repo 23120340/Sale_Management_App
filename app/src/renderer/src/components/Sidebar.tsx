@@ -1,16 +1,38 @@
+import { useEffect, useState } from 'react'
 import { NavLink } from 'react-router-dom'
-import { Glasses } from 'lucide-react'
 import { NAV_ITEMS } from '../lib/nav'
+import defaultLogoUrl from '../assets/tq-logo.svg'
+
+function toFileUrl(path?: string): string | null {
+  if (!path) return null
+  if (path.startsWith('file://')) return path
+  return encodeURI(`file:///${path.replace(/\\/g, '/')}`)
+}
 
 export default function Sidebar(): JSX.Element {
+  const [settings, setSettings] = useState<Record<string, string>>({})
+  const [logoFailed, setLogoFailed] = useState(false)
+
+  useEffect(() => {
+    window.api.settings.all().then(setSettings).catch(console.error)
+  }, [])
+
+  const customLogo = toFileUrl(settings.shopLogoPath)
+  const logoSrc = customLogo && !logoFailed ? customLogo : defaultLogoUrl
+  const shopName = settings.shopName?.trim() || 'Mắt Kính Thiên Quang'
+
+  useEffect(() => {
+    setLogoFailed(false)
+  }, [customLogo])
+
   return (
     <aside className="flex w-64 shrink-0 flex-col gap-2 p-4">
       <div className="glass-card mb-2 flex items-center gap-3 p-4">
-        <div className="grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-brand-500 to-accent-500 shadow-glow">
-          <Glasses className="h-6 w-6 text-white" strokeWidth={1.8} />
+        <div className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-xl bg-white shadow-glow">
+          <img src={logoSrc} className="h-full w-full object-contain" onError={() => setLogoFailed(true)} />
         </div>
-        <div className="leading-tight">
-          <p className="font-heading text-2xl tracking-wider text-white">MẮT KÍNH</p>
+        <div className="min-w-0 leading-tight" title={shopName}>
+          <p className="truncate font-heading text-xl tracking-wide text-white">{shopName}</p>
           <p className="text-[11px] uppercase tracking-[0.2em] text-slate-400">Quản lý bán hàng</p>
         </div>
       </div>
@@ -46,9 +68,7 @@ export default function Sidebar(): JSX.Element {
         ))}
       </nav>
 
-      <div className="glass-card p-3 text-center text-[11px] text-slate-500">
-        Phiên bản 0.1.0 · Bản nội bộ
-      </div>
+      <div className="glass-card p-3 text-center text-[11px] text-slate-500">Phiên bản 2.0.0 · Bản nội bộ</div>
     </aside>
   )
 }

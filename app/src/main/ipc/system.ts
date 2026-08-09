@@ -1,4 +1,5 @@
 import { app, ipcMain, shell, dialog } from 'electron'
+import { extname, join } from 'node:path'
 import { copyFile, readFile, rm } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import * as XLSX from 'xlsx'
@@ -13,6 +14,19 @@ export function registerSystemLocal(): void {
   ipcMain.handle('system:openUserData', () => {
     shell.openPath(app.getPath('userData'))
     return { ok: true }
+  })
+  ipcMain.handle('system:selectLogo', async () => {
+    const res = await dialog.showOpenDialog({
+      title: 'Chọn logo cửa hàng',
+      properties: ['openFile'],
+      filters: [{ name: 'Ảnh', extensions: ['png', 'jpg', 'jpeg', 'webp'] }]
+    })
+    if (res.canceled || !res.filePaths[0]) return { ok: false }
+    const src = res.filePaths[0]
+    const ext = extname(src).toLowerCase() || '.png'
+    const target = join(app.getPath('userData'), `shop-logo-${Date.now()}${ext}`)
+    await copyFile(src, target)
+    return { ok: true, path: target }
   })
   ipcMain.handle('export:toExcel', async (_e, payload) => {
     const p = payload as { defaultName?: string; sheets: { name: string; rows: Record<string, unknown>[] }[] }

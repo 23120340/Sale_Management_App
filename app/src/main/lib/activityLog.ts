@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3'
 
 export interface LogEntry {
-  entityType: 'product' | 'inventory' | 'invoice'
+  entityType: 'product' | 'inventory' | 'invoice' | 'stock_in'
   entityId: number | null
   entityName?: string | null
   action: 'create' | 'update' | 'delete' | 'adjust'
