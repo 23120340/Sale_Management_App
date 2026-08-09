@@ -15,6 +15,7 @@ export const FORWARDED_CHANNELS = [
   'dashboard:stats',
   'import:run', // import:openFile giữ cục bộ vì mở dialog chọn file trên máy đang thao tác
   'activity:list',
+  'dataAudit:run',
   'products:restore'
 ]
 

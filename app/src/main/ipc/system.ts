@@ -6,6 +6,7 @@ import * as XLSX from 'xlsx'
 import { rawDb, dbFilePath, closeDatabase, initDatabase } from '../db'
 import { logStockOutAdjustment } from '../lib/adjust'
 import { logActivity } from '../lib/activityLog' 
+import { backupDirectory, createDatabaseBackup, listDatabaseBackups } from '../lib/backup'
 
 /** Cục bộ, không đụng DB. */
 export function registerSystemLocal(): void {
@@ -90,7 +91,7 @@ export function registerSystemDb(): void {
     })
     return run()
   })
-  ipcMain.handle('data:reset', () => {
+  ipcMain.handle('data:reset', async () => {
     const db = rawDb()
     const run = db.transaction(() => {
       db.exec(`
@@ -102,8 +103,9 @@ export function registerSystemDb(): void {
       db.exec("DELETE FROM sqlite_sequence WHERE name NOT IN ('settings')")
     })
     try {
+      const backup = await createDatabaseBackup('before-reset-data')
       run()
-      return { ok: true }
+      return { ok: true, backupPath: backup.path }
     } catch (err) {
       return { ok: false, error: String(err instanceof Error ? err.message : err) }
     }
@@ -116,13 +118,26 @@ export function registerSystemDb(): void {
     })
     if (res.canceled || !res.filePath) return { ok: false }
     try {
-      // Gộp WAL vào tệp chính trước khi copy để bản sao lưu đầy đủ dữ liệu mới nhất
-      rawDb().pragma('wal_checkpoint(TRUNCATE)')
-      await copyFile(dbFilePath(), res.filePath)
-      return { ok: true, path: res.filePath }
+      const backup = await createDatabaseBackup('manual', res.filePath)
+      return { ok: true, path: backup.path }
     } catch (err) {
       return { ok: false, error: String(err instanceof Error ? err.message : err) }
     }
+  })
+
+  ipcMain.handle('system:listBackups', async () => {
+    try {
+      return { ok: true, dir: backupDirectory(), backups: await listDatabaseBackups() }
+    } catch (err) {
+      return { ok: false, error: String(err instanceof Error ? err.message : err), backups: [] }
+    }
+  })
+
+  ipcMain.handle('system:openBackupDir', async () => {
+    const dir = backupDirectory()
+    await listDatabaseBackups()
+    const error = await shell.openPath(dir)
+    return error ? { ok: false, error } : { ok: true }
   })
 
   ipcMain.handle('system:restoreData', async () => {
@@ -141,6 +156,7 @@ export function registerSystemDb(): void {
         return { ok: false, error: 'Tệp đã chọn không phải là tệp CSDL SQLite hợp lệ' }
       }
 
+      const backup = await createDatabaseBackup('before-restore-data')
       closeDatabase()
       const target = dbFilePath()
       await copyFile(srcPath, target)
@@ -152,7 +168,7 @@ export function registerSystemDb(): void {
       }
 
       initDatabase()
-      return { ok: true }
+      return { ok: true, backupPath: backup.path }
     } catch (err) {
       try {
         initDatabase()

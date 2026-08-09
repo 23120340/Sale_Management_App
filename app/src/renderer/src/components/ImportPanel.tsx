@@ -16,6 +16,7 @@ interface Result {
   skipped?: number
   total?: number
   error?: string
+  backupPath?: string
   sheets?: SheetResult[]
 }
 
@@ -179,6 +180,7 @@ export default function ImportPanel(): JSX.Element {
                 </table>
               </div>
               <p className="mt-2 text-xs text-slate-400">Mở lại trang Sản phẩm / Báo cáo để xem dữ liệu.</p>
+              {result.backupPath && <p className="mt-1 truncate text-xs text-slate-500">Backup trước khi nhập: {result.backupPath}</p>}
             </div>
           ) : (
             <div className="rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-100">
@@ -189,6 +191,7 @@ export default function ImportPanel(): JSX.Element {
                 Tổng dòng: {result.total ?? 0} · Thêm: {result.imported ?? 0} · Cập nhật: {result.updated ?? 0} · Bỏ qua:{' '}
                 {result.skipped ?? 0}
               </p>
+              {result.backupPath && <p className="mt-1 truncate text-xs text-slate-400">Backup trước khi nhập: {result.backupPath}</p>}
             </div>
           )}
         </div>

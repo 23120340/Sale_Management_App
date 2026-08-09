@@ -204,14 +204,44 @@ declare global {
   interface ActivityLogRow {
     id: number
     created_at: string
-    entity_type: 'product' | 'inventory' | 'invoice' | 'stock_in'
+    entity_type: string
     entity_id: number | null
     entity_name: string | null
-    action: 'create' | 'update' | 'delete' | 'adjust'
+    action: string
     field: string | null
     old_value: string | null
     new_value: string | null
     note: string | null
+  }
+
+  type AuditSeverity = 'error' | 'warning' | 'info'
+  interface DataAuditIssue {
+    id: string
+    severity: AuditSeverity
+    title: string
+    detail: string
+    count: number
+    rows: Record<string, unknown>[]
+  }
+  interface DataAuditResult {
+    generatedAt: string
+    totals: {
+      products: number
+      variants: number
+      inventoryQty: number
+      lensQty: number
+      invoices: number
+      stockIn: number
+    }
+    issueCount: number
+    issues: DataAuditIssue[]
+  }
+  interface BackupInfo {
+    name: string
+    path: string
+    size: number
+    createdAt: string
+    reason: string
   }
 
   interface Window {
@@ -316,6 +346,7 @@ declare global {
           skipped?: number
           total?: number
           error?: string
+          backupPath?: string
           sheets?: { sheet: string; action: string; imported: number; updated: number; skipped: number }[]
         }>
       }
@@ -328,9 +359,11 @@ declare global {
           defaultName?: string
           sheets: { name: string; rows: Record<string, unknown>[] }[]
         }) => Promise<{ ok: boolean; path?: string }>
-        resetData: () => Promise<{ ok: boolean }>
+        resetData: () => Promise<{ ok: boolean; backupPath?: string; error?: string }>
         backupData: () => Promise<{ ok: boolean; path?: string; error?: string }>
-        restoreData: () => Promise<{ ok: boolean; error?: string }>
+        restoreData: () => Promise<{ ok: boolean; backupPath?: string; error?: string }>
+        listBackups: () => Promise<{ ok: boolean; dir?: string; backups: BackupInfo[]; error?: string }>
+        openBackupDir: () => Promise<{ ok: boolean; error?: string }>
       }
       network: {
         getConfig: () => Promise<{ mode: 'server' | 'client' | 'standalone' | null; serverHost?: string; port: number }>
@@ -340,7 +373,10 @@ declare global {
         onChanged: (cb: () => void) => () => void
       }
       activity: {
-        list: (opts?: { entityType?: string; from?: string; to?: string; keyword?: string; limit?: number }) => Promise<ActivityLogRow[]>
+        list: (opts?: { entityType?: string; action?: string; field?: string; from?: string; to?: string; keyword?: string; limit?: number }) => Promise<ActivityLogRow[]>
+      }
+      dataAudit: {
+        run: () => Promise<DataAuditResult>
       }
     }
   }

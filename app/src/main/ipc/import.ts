@@ -1,6 +1,7 @@
 import { ipcMain, dialog } from 'electron'
 import * as XLSX from 'xlsx'
 import { rawDb } from '../db'
+import { createDatabaseBackup } from '../lib/backup'
 import { setLensStockQuantity } from '../lib/lens'
 import { parsePrescription } from '../lib/prescriptions'
 
@@ -802,7 +803,7 @@ export function registerImportLocal(): void {
 
 /** Đụng DB thật — chỉ đăng ký ở nơi có DB (server/standalone). */
 export function registerImportDb(): void {
-  ipcMain.handle('import:run', (_e, args) => {
+  ipcMain.handle('import:run', async (_e, args) => {
     const { path, sheetName, mode, clearFirst } = args as {
       path: string
       sheetName?: string
@@ -811,21 +812,22 @@ export function registerImportDb(): void {
     }
     const wb = XLSX.readFile(path, { cellDates: true })
 
-    if (mode === 'inventory') return importInventoryWorkbook(wb, !!clearFirst)
-    if (mode === 'trong') return importTrongWorkbook(wb, !!clearFirst)
-
     const ws = sheetName ? wb.Sheets[sheetName] : wb.Sheets[wb.SheetNames[0]]
-    if (!ws) return { error: 'Không tìm thấy sheet' }
-    const records = readRecords(ws)
     try {
+      const backup = await createDatabaseBackup(`before-import-${mode}`)
+      if (mode === 'inventory') return { ...importInventoryWorkbook(wb, !!clearFirst), backupPath: backup.path }
+      if (mode === 'trong') return { ...importTrongWorkbook(wb, !!clearFirst), backupPath: backup.path }
+
+      if (!ws) return { error: 'Không tìm thấy sheet', backupPath: backup.path }
+      const records = readRecords(ws)
       const db = rawDb()
       if (mode === 'customers') {
         if (clearFirst) db.exec(`DELETE FROM invoices WHERE source='danh-ba'; DELETE FROM prescriptions; DELETE FROM customers;`)
         const summary = db.transaction(() => importCustomers(records))()
-        return { ...summary, total: records.length }
+        return { ...summary, total: records.length, backupPath: backup.path }
       }
       const summary = db.transaction(() => importProducts(records, { official: false }))()
-      return { ...summary, total: records.length }
+      return { ...summary, total: records.length, backupPath: backup.path }
     } catch (err) {
       return { error: String(err instanceof Error ? err.message : err) }
     }

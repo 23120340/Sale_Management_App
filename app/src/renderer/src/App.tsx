@@ -12,6 +12,7 @@ import Exports from './pages/Exports'
 import Reports from './pages/Reports'
 import Settings from './pages/Settings'
 import ActivityLog from './pages/ActivityLog'
+import DataAudit from './pages/DataAudit'
 
 export default function App(): JSX.Element {
   const [configured, setConfigured] = useState<boolean | null>(null)
@@ -39,6 +40,7 @@ export default function App(): JSX.Element {
         <Route path="/customers" element={<Customers />} />
         <Route path="/suppliers" element={<Suppliers />} />
         <Route path="/reports" element={<Reports />} />
+        <Route path="/data-audit" element={<DataAudit />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="*" element={<Navigate to="/" replace />} />
         <Route path="/activity" element={<ActivityLog />} />

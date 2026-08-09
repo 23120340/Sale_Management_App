@@ -5,8 +5,15 @@ import { patchIpcMainForRegistry, clearAllTrackedHandlers } from './registry'
 import { startNetworkServer, stopNetworkServer } from './server'
 import { registerForwarding } from './client'
 import { loadNetworkConfig } from './config'
+import { ensureDailyDatabaseBackup } from '../lib/backup'
 
 let dbChannelsRegistered: string[] = []
+
+function kickDailyBackup(): void {
+  void ensureDailyDatabaseBackup().catch((err) => {
+    console.error('[Backup tự động thất bại]', err)
+  })
+}
 
 export function initDataLayer(): void {
   patchIpcMainForRegistry() // LUÔN patch trước, bất kể mode nào — đảm bảo registry ghi nhận đủ
@@ -14,12 +21,14 @@ export function initDataLayer(): void {
   const cfg = loadNetworkConfig()
   if (cfg.mode === 'server') {
     initDatabase()
+    kickDailyBackup()
     registerIpc()
     startNetworkServer(cfg.port)
   } else if (cfg.mode === 'client' && cfg.serverHost) {
     registerForwarding(cfg.serverHost, cfg.port)
   } else if (cfg.mode === 'standalone') {
     initDatabase()
+    kickDailyBackup()
     registerIpc()
   }
 }

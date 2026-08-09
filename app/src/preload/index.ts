@@ -91,7 +91,9 @@ const api = {
     exportExcel: (payload: unknown) => ipcRenderer.invoke('export:toExcel', payload),
     resetData: () => ipcRenderer.invoke('data:reset'),
     backupData: () => ipcRenderer.invoke('system:backupData'),
-    restoreData: () => ipcRenderer.invoke('system:restoreData')
+    restoreData: () => ipcRenderer.invoke('system:restoreData'),
+    listBackups: () => ipcRenderer.invoke('system:listBackups'),
+    openBackupDir: () => ipcRenderer.invoke('system:openBackupDir')
   },
   network: {
     getConfig: () => ipcRenderer.invoke('network:getConfig'),
@@ -107,6 +109,9 @@ const api = {
   },
   activity: {
     list: (opts?: unknown) => ipcRenderer.invoke('activity:list', opts)
+  },
+  dataAudit: {
+    run: () => ipcRenderer.invoke('dataAudit:run')
   }
 }
 

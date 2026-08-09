@@ -3,12 +3,28 @@ import { rawDb } from '../db'
 
 export function registerActivity(): void {
   ipcMain.handle('activity:list', (_e, opts) => {
-    const o = (opts ?? {}) as { entityType?: string; from?: string; to?: string; keyword?: string; limit?: number }
+    const o = (opts ?? {}) as {
+      entityType?: string
+      action?: string
+      field?: string
+      from?: string
+      to?: string
+      keyword?: string
+      limit?: number
+    }
     const where: string[] = []
     const params: Record<string, unknown> = {}
     if (o.entityType) {
       where.push('entity_type = @entityType')
       params.entityType = o.entityType
+    }
+    if (o.action) {
+      where.push('action = @action')
+      params.action = o.action
+    }
+    if (o.field) {
+      where.push('field = @field')
+      params.field = o.field
     }
     if (o.from) {
       where.push('date(created_at) >= date(@from)')

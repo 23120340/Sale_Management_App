@@ -20,6 +20,8 @@ export default function Settings(): JSX.Element {
   const [netCfg, setNetCfg] = useState<{ mode: string | null; serverHost?: string; port: number } | null>(null)
   const [localIp, setLocalIp] = useState<string | null>(null)
   const [logoPreviewFailed, setLogoPreviewFailed] = useState(false)
+  const [backupDir, setBackupDir] = useState('')
+  const [backups, setBackups] = useState<BackupInfo[]>([])
 
   function logoSrc(path?: string): string | null {
     if (!path) return null
@@ -45,7 +47,10 @@ export default function Settings(): JSX.Element {
     setBackingUp(true)
     try {
       const res = await window.api.system.backupData()
-      if (res.ok) toast.success('Đã sao lưu dữ liệu', res.path)
+      if (res.ok) {
+        toast.success('Đã sao lưu dữ liệu', res.path)
+        await loadBackups()
+      }
       else if (res.error) toast.error('Sao lưu thất bại', res.error)
     } finally {
       setBackingUp(false)
@@ -71,8 +76,12 @@ export default function Settings(): JSX.Element {
   async function resetData(): Promise<void> {
     setResetting(true)
     try {
-      await window.api.system.resetData()
-      toast.success('Đã xóa toàn bộ dữ liệu', 'Hãy nhập dữ liệu mới trong mục Nhập dữ liệu')
+      const res = await window.api.system.resetData()
+      if (!res.ok) {
+        toast.error('Reset thất bại', res.error ?? 'Không thể reset dữ liệu')
+        return
+      }
+      toast.success('Đã xóa toàn bộ dữ liệu', res.backupPath ? `Đã sao lưu trước khi xóa: ${res.backupPath}` : 'Hãy nhập dữ liệu mới trong mục Nhập dữ liệu')
       setConfirmReset(false)
       setTimeout(() => window.location.reload(), 800)
     } finally {
@@ -80,10 +89,23 @@ export default function Settings(): JSX.Element {
     }
   }
 
+  async function loadBackups(): Promise<void> {
+    try {
+      const res = await window.api.system.listBackups()
+      if (res.ok) {
+        setBackupDir(res.dir ?? '')
+        setBackups(res.backups)
+      }
+    } catch {
+      setBackups([])
+    }
+  }
+
   useEffect(() => {
     window.api.system.version().then(setVersion).catch(console.error)
     window.api.system.userDataPath().then(setDataPath).catch(console.error)
     window.api.settings.all().then(setSettings).catch(console.error)
+    loadBackups()
   }, [])
 
   useEffect(() => {
@@ -101,6 +123,16 @@ export default function Settings(): JSX.Element {
 
   const previewLogo = logoSrc(settings.shopLogoPath)
   const previewLogoSrc = previewLogo && !logoPreviewFailed ? previewLogo : defaultLogoUrl
+
+  function backupSize(bytes: number): string {
+    if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
+    return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+  }
+
+  function backupDate(value: string): string {
+    const d = new Date(value)
+    return isNaN(d.getTime()) ? value : d.toLocaleString('vi-VN')
+  }
 
   async function saveSettings(): Promise<void> {
     setSavingSettings(true)
@@ -262,6 +294,55 @@ export default function Settings(): JSX.Element {
               </button>
             </div>
           )}
+        </div>
+
+        <div className="mt-5 rounded-xl border border-white/10 bg-white/[0.03] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-white">Backup tự động</p>
+              <p className="truncate text-xs text-slate-400">{backupDir || 'Tạo khi app mở ở chế độ một mình/máy chủ'}</p>
+            </div>
+            <div className="flex gap-2">
+              <button className="btn-ghost" onClick={loadBackups}>
+                Tải lại
+              </button>
+              <button className="btn-ghost" onClick={() => window.api.system.openBackupDir()}>
+                <FolderOpen className="h-4 w-4" /> Mở thư mục backup
+              </button>
+            </div>
+          </div>
+          <div className="mt-3 overflow-hidden rounded-lg border border-white/10">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-white/10 bg-white/[0.03] text-left uppercase text-slate-500">
+                  <th className="px-3 py-2 font-medium">Tên file</th>
+                  <th className="px-3 py-2 font-medium">Loại</th>
+                  <th className="px-3 py-2 font-medium">Thời gian</th>
+                  <th className="px-3 py-2 text-right font-medium">Dung lượng</th>
+                </tr>
+              </thead>
+              <tbody>
+                {backups.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="px-3 py-5 text-center text-slate-500">
+                      Chưa có bản backup nào trong thư mục tự động.
+                    </td>
+                  </tr>
+                ) : (
+                  backups.slice(0, 5).map((backup) => (
+                    <tr key={backup.path} className="border-b border-white/5 last:border-0">
+                      <td className="max-w-[320px] truncate px-3 py-2 text-slate-200" title={backup.path}>
+                        {backup.name}
+                      </td>
+                      <td className="px-3 py-2 text-slate-400">{backup.reason}</td>
+                      <td className="px-3 py-2 text-slate-400">{backupDate(backup.createdAt)}</td>
+                      <td className="px-3 py-2 text-right text-slate-300">{backupSize(backup.size)}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
       
