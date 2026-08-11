@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { NavLink } from 'react-router-dom'
 import { NAV_ITEMS } from '../lib/nav'
-import defaultLogoUrl from '../assets/tq-logo.svg'
+import defaultLogoUrl from '../assets/app-logo.png'
 
 function toFileUrl(path?: string): string | null {
   if (!path) return null

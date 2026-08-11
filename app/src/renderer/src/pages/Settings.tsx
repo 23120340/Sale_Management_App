@@ -3,7 +3,7 @@ import { FolderOpen, Database, ShieldCheck, Info, SlidersHorizontal, Save, Store
 import ImportPanel from '../components/ImportPanel'
 import CardTitle from '../components/CardTitle'
 import { useToast } from '../components/Toast'
-import defaultLogoUrl from '../assets/tq-logo.svg'
+import defaultLogoUrl from '../assets/app-logo.png'
 
 export default function Settings(): JSX.Element {
   const toast = useToast()

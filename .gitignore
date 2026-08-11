@@ -9,6 +9,11 @@ out/
 dist/
 build/
 
+# Electron build resources
+!app/build/
+app/build/*
+!app/build/icon.ico
+
 # Local database & data files
 *.db
 *.db-wal

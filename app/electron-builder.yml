@@ -16,11 +16,16 @@ asarUnpack:
   - "**/node_modules/better-sqlite3/**"
 
 win:
+  icon: icon.ico
   target:
     - target: nsis
       arch:
         - x64
   artifactName: ${productName}-Setup-${version}.${ext}
+
+extraResources:
+  - from: build/icon.ico
+    to: icon.ico
 
 nsis:
   oneClick: false

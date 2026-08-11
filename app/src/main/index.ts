@@ -1,4 +1,5 @@
 import { app, BrowserWindow, shell } from 'electron'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { registerNetworkConfigIpc } from './ipc/network'
 import { registerImportLocal, registerSystemLocal } from './ipc'
@@ -8,12 +9,16 @@ const isDev = !app.isPackaged
 let mainWindow: BrowserWindow | null = null
 
 function createWindow(): void {
+  const configuredIconPath = isDev ? join(__dirname, '../../build/icon.ico') : join(process.resourcesPath, 'icon.ico')
+  const icon = existsSync(configuredIconPath) ? configuredIconPath : undefined
+
   mainWindow = new BrowserWindow({
     width: 1320,
     height: 860,
     minWidth: 1080,
     minHeight: 700,
     show: false,
+    icon,
     autoHideMenuBar: true,
     backgroundColor: '#0b1020',
     title: 'Quản lý Mắt Kính',
