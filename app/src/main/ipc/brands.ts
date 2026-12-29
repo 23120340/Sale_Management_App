@@ -1,5 +1,6 @@
 import { ipcMain } from 'electron'
 import { rawDb } from '../db'
+import { catalogInput, deleteUnusedCatalog } from '../lib/catalogValidation'
 
 export function registerBrands(): void {
   ipcMain.handle('brands:list', () =>
@@ -12,20 +13,15 @@ export function registerBrands(): void {
       .all()
   )
 
-  ipcMain.handle('brands:create', (_e, d) =>
-    rawDb()
-      .prepare('INSERT INTO brands (name, supplier_id) VALUES (@name, @supplierId) RETURNING *')
-      .get({ name: d.name, supplierId: d.supplierId ?? null })
-  )
-
-  ipcMain.handle('brands:update', (_e, id, d) =>
-    rawDb()
-      .prepare('UPDATE brands SET name=@name, supplier_id=@supplierId WHERE id=@id RETURNING *')
-      .get({ id, name: d.name, supplierId: d.supplierId ?? null })
-  )
-
-  ipcMain.handle('brands:delete', (_e, id) => {
-    rawDb().prepare('DELETE FROM brands WHERE id=?').run(id)
-    return { ok: true }
+  ipcMain.handle('brands:create', (_e, data) => {
+    const db = rawDb()
+    return db.transaction(() => db.prepare('INSERT INTO brands (name, supplier_id) VALUES (@name, @supplierId) RETURNING *')
+      .get(catalogInput(db, 'brands', data)))()
   })
+  ipcMain.handle('brands:update', (_e, id, data) => {
+    const db = rawDb()
+    return db.transaction(() => db.prepare('UPDATE brands SET name=@name, supplier_id=@supplierId WHERE id=@id RETURNING *')
+      .get({ ...catalogInput(db, 'brands', data, id), id }))()
+  })
+  ipcMain.handle('brands:delete', (_e, id) => deleteUnusedCatalog(rawDb(), 'brands', id))
 }

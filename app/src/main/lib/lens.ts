@@ -1,4 +1,6 @@
 import type Database from 'better-sqlite3'
+import { integerValue, referenceId } from './mutationValidation'
+import { normalizePowerInput } from '../../shared/lensPower'
 
 export interface LensStockKeyInput {
   productId: number
@@ -42,13 +44,13 @@ function cleanPowerText(value: unknown): string {
 }
 
 export function parseLensPower(value: unknown): number | null {
-  if (typeof value === 'number') return Number.isFinite(value) ? round2(value) : null
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null
   const raw = cleanPowerText(value)
   if (!raw) return null
   const s = raw.startsWith('+') ? raw.slice(1) : raw
   if (!/^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(s)) return null
   const n = Number(s)
-  return Number.isFinite(n) ? round2(n) : null
+  return Number.isFinite(n) ? n : null
 }
 
 export function normalizeLensPower(value: unknown, emptyValue = ''): string {
@@ -58,6 +60,15 @@ export function normalizeLensPower(value: unknown, emptyValue = ''): string {
   if (n == null) return raw.startsWith('+') ? raw.slice(1) : raw
   if (n === 0 || Object.is(n, -0)) return '0'
   return String(n)
+}
+
+export function normalizeCylinderPower(value: unknown, emptyValue = '0'): string {
+  const raw = cleanPowerText(value)
+  if (!raw) return emptyValue
+  const n = parseLensPower(raw)
+  if (n == null) return raw.startsWith('+') ? raw.slice(1) : raw
+  if (n === 0 || Object.is(n, -0)) return '0'
+  return String(-Math.abs(n))
 }
 
 function normalizeEye(value: unknown): string {
@@ -71,7 +82,7 @@ export function normalizeLensStockKey(input: LensStockKeyInput): LensStockKey {
   return {
     productId: Number(input.productId),
     sph: normalizeLensPower(input.sph, '0'),
-    cyl: isMulti ? '' : normalizeLensPower(input.cyl ?? '0', '0'),
+    cyl: isMulti ? '' : normalizeCylinderPower(input.cyl ?? '0', '0'),
     addPower,
     eye
   }
@@ -90,7 +101,7 @@ function rowMatchesKey(row: LensStockDbRow, key: LensStockKey): boolean {
     return rowAddPower === key.addPower && rowEye === key.eye
   }
 
-  return rowAddPower === '' && rowEye === '' && normalizeLensPower(row.cyl ?? '0', '0') === key.cyl
+  return rowAddPower === '' && rowEye === '' && normalizeCylinderPower(row.cyl ?? '0', '0') === key.cyl
 }
 
 function lensRowsForKey(db: Database.Database, key: LensStockKey): LensStockDbRow[] {
@@ -122,9 +133,9 @@ export function setLensStockQuantity(
   input: LensStockKeyInput,
   qty: number
 ): { key: LensStockKey; oldQty: number; newQty: number } {
-  const key = normalizeLensStockKey(input)
+  const key = validatedLensStockKey(db, input)
   const oldQty = lensRowsForKey(db, key).reduce((sum, row) => sum + (Number(row.quantity) || 0), 0)
-  const newQty = Math.max(0, Math.round(Number(qty) || 0))
+  const newQty = integerValue(qty, 'Số lượng tồn tròng')
   writeLensStockQuantity(db, key, newQty)
   return { key, oldQty, newQty }
 }
@@ -132,13 +143,49 @@ export function setLensStockQuantity(
 export function adjustLensStockQuantity(
   db: Database.Database,
   input: LensStockKeyInput,
-  delta: number
+  delta: number,
+  allowInactive = false
 ): { key: LensStockKey; oldQty: number; newQty: number } {
-  const key = normalizeLensStockKey(input)
+  const key = validatedLensStockKey(db, input, allowInactive)
   const oldQty = lensRowsForKey(db, key).reduce((sum, row) => sum + (Number(row.quantity) || 0), 0)
-  const newQty = Math.max(0, oldQty + Math.round(Number(delta) || 0))
+  const change = integerValue(delta, 'Số lượng thay đổi', -Number.MAX_SAFE_INTEGER)
+  const newQty = integerValue(oldQty + change, 'Tồn sau thay đổi')
+  if (newQty < 0) throw new Error('Không đủ tồn tròng theo số độ')
   writeLensStockQuantity(db, key, newQty)
   return { key, oldQty, newQty }
+}
+
+/** Validation applies to new mutations; legacy normalization remains read-compatible. */
+export function validatedLensStockKey(db: Database.Database, input: LensStockKeyInput, allowInactive = false): LensStockKey {
+  referenceId(db, 'products', input.productId, 'sản phẩm tròng', false)
+  const product = db.prepare(`SELECT p.status, p.lens_type AS lensType, c.group_name AS groupName
+    FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.id=?`).get(input.productId) as {
+    status: string; lensType: string | null; groupName: string | null
+  }
+  if (product.groupName !== 'Tròng') throw new Error('Sản phẩm không thuộc nhóm Tròng')
+  if (!allowInactive && product.status === 'inactive') throw new Error('Sản phẩm tròng đã ngừng kinh doanh')
+  if (input.sph == null || String(input.sph).trim() === '') throw new Error('Cần nhập SPH của tròng')
+  for (const [label, value] of [['SPH', input.sph], ['CYL', input.cyl], ['ADD', input.addPower]] as const) {
+    if (value == null || String(value).trim() === '') continue
+    if ((typeof value !== 'string' && typeof value !== 'number') || parseLensPower(value) == null) {
+      throw new Error(`${label} phải là số độ hợp lệ`)
+    }
+  }
+  const key = normalizeLensStockKey(input)
+  if (product.lensType === 'multi') {
+    if (!key.addPower || (key.eye !== 'L' && key.eye !== 'R')) throw new Error('Tròng đa/hai tròng cần ADD và mắt L/R')
+    if ((parseLensPower(key.addPower) ?? 0) <= 0) throw new Error('ADD phải lớn hơn 0')
+    if (input.cyl != null && String(input.cyl).trim() !== '' && parseLensPower(input.cyl) !== 0) {
+      throw new Error('Tồn đa/hai tròng dùng SPH, ADD và mắt; không nhận CYL')
+    }
+  } else if (key.addPower || key.eye) throw new Error('Đơn tròng không nhận ADD hoặc mắt L/R trong khóa tồn')
+  return key
+}
+
+/** Interpret shorthand only at the new-entry boundary, never on saved stock keys. */
+export function newLensStockKey(db: Database.Database, input: LensStockKeyInput): LensStockKey {
+  return validatedLensStockKey(db, { ...input, sph: normalizePowerInput(input.sph),
+    cyl: normalizePowerInput(input.cyl), addPower: normalizePowerInput(input.addPower) })
 }
 
 export function normalizeLensStockRows(rows: LensStockSummaryRow[]): LensStockSummaryRow[] {
@@ -168,6 +215,67 @@ export function normalizeLensStockRows(rows: LensStockSummaryRow[]): LensStockSu
     )
 }
 
+export function normalizeAllLensStockRows(db: Database.Database): number {
+  const rows = db
+    .prepare(
+      `SELECT id, product_id AS productId, sph, cyl, add_power AS addPower, eye, quantity
+       FROM lens_stock ls
+       WHERE EXISTS (SELECT 1 FROM products p WHERE p.id = ls.product_id)`
+    )
+    .all() as {
+    id: number
+    productId: number
+    sph: string
+    cyl: string
+    addPower: string
+    eye: string
+    quantity: number
+  }[]
+
+  const grouped = new Map<
+    string,
+    { key: LensStockKey; quantity: number }
+  >()
+  let needsRewrite = false
+
+  for (const row of rows) {
+    const key = normalizeLensStockKey({
+      productId: row.productId,
+      sph: row.sph,
+      cyl: row.cyl,
+      addPower: row.addPower,
+      eye: row.eye
+    })
+    if (key.sph !== row.sph || key.cyl !== row.cyl || key.addPower !== row.addPower || key.eye !== row.eye) {
+      needsRewrite = true
+    }
+    const mapKey = `${key.productId}|${key.sph}|${key.cyl}|${key.addPower}|${key.eye}`
+    const current = grouped.get(mapKey)
+    if (current) {
+      current.quantity += Number(row.quantity) || 0
+      needsRewrite = true
+    } else {
+      grouped.set(mapKey, { key, quantity: Number(row.quantity) || 0 })
+    }
+  }
+
+  const normalized = [...grouped.values()]
+  if (normalized.length !== rows.length) needsRewrite = true
+  if (!needsRewrite) return 0
+
+  const rewrite = db.transaction(() => {
+    const deleteRow = db.prepare('DELETE FROM lens_stock WHERE id = ?')
+    for (const row of rows) deleteRow.run(row.id)
+    const insert = db.prepare(
+      `INSERT INTO lens_stock (product_id, sph, cyl, add_power, eye, quantity)
+       VALUES (@productId, @sph, @cyl, @addPower, @eye, @quantity)`
+    )
+    for (const row of normalized) insert.run({ ...row.key, quantity: row.quantity })
+  })
+  rewrite()
+  return rows.length - normalized.length
+}
+
 /** Đồng bộ tồn của 1 loại tròng = tổng tồn theo độ (lens_stock), không cho âm. */
 export function resyncTrongInventory(db: Database.Database, productId: number): void {
   const total = (
@@ -175,10 +283,16 @@ export function resyncTrongInventory(db: Database.Database, productId: number): 
       s: number
     }
   ).s
-  db.prepare('UPDATE inventory SET quantity = ? WHERE variant_id IN (SELECT id FROM variants WHERE product_id = ?)').run(
-    total,
-    productId
-  )
+  // The degree matrix belongs to the product, so carry its total once, on the
+  // first variant. Writing it to every variant multiplied stock on startup.
+  const variants = db.prepare('SELECT id FROM variants WHERE product_id = ? ORDER BY id').all(productId) as { id: number }[]
+  if (!variants.length) throw new Error('Sản phẩm tròng thiếu biến thể để đồng bộ tồn')
+  const write = db.transaction(() => {
+    const upsert = db.prepare(`INSERT INTO inventory (variant_id, quantity) VALUES (?, ?)
+      ON CONFLICT(variant_id) DO UPDATE SET quantity=excluded.quantity`)
+    variants.forEach((variant, index) => upsert.run(variant.id, index === 0 ? total : 0))
+  })
+  write()
 }
 
 // ===== Kiểm tra số độ bị thiếu (dùng cho cảnh báo "Sắp hết hàng" của Tròng) =====
@@ -257,7 +371,7 @@ export function findMissingSingleDegrees(db: Database.Database, productId: numbe
   const haveAstig = new Map<string, number>() // key: sph|cyl
 
   for (const r of rows) {
-    const cylNum = parseLensPower(r.cyl) ?? 0
+    const cylNum = parseLensPower(normalizeCylinderPower(r.cyl)) ?? 0
     if (!cylNum) {
       const k = keyOf(parseLensPower(r.sph) ?? 0)
       haveNoAstig.set(k, (haveNoAstig.get(k) ?? 0) + r.quantity)

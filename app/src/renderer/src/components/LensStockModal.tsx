@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { PackagePlus, Pencil } from 'lucide-react'
 import Modal from './Modal'
 import { useToast } from './Toast'
-import { commitLensPowerInput } from '../lib/lensPowerInput'
+import { commitLensPowerInput, formatLensPowerInput, type LensPowerSignMode } from '../lib/lensPowerInput'
+import { powerText } from '../../../shared/lensPower'
 
 interface Props {
   productId: number
@@ -14,13 +15,6 @@ interface Props {
   onChanged?: () => void
 }
 
-function fmtPow(s: string | number): string {
-  const n = typeof s === 'number' ? s : parseFloat(s)
-  if (isNaN(n)) return String(s)
-  if (n === 0) return '0'
-  return (n > 0 ? '+' : '-') + Math.abs(n).toFixed(2)
-}
-
 type Grp = 'can' | 'vien' | 'can_loan' | 'vien_loan'
 function lensGroup(sph: string, cyl: string): Grp {
   const s = parseFloat(sph) || 0
@@ -29,6 +23,12 @@ function lensGroup(sph: string, cyl: string): Grp {
 }
 const GRP_LABEL: Record<Grp, string> = { can: 'Cận', vien: 'Viễn', can_loan: 'Cận loạn', vien_loan: 'Viễn loạn' }
 const GRP_ORDER: Grp[] = ['can', 'vien', 'can_loan', 'vien_loan']
+
+function assertStockSaved(value: unknown): void {
+  if (!value || typeof value !== 'object' || ('error' in value && value.error) || !('ok' in value) || value.ok !== true) {
+    throw new Error(value && typeof value === 'object' && 'error' in value ? String(value.error) : 'Máy chủ chưa xác nhận cập nhật tồn')
+  }
+}
 
 /** filter rỗng -> khớp; ngược lại so khớp giá trị số */
 function matchNum(val: string, filter: string): boolean {
@@ -45,9 +45,11 @@ function absAscNum(a: string, b: string): number {
 
 export default function LensStockModal({ productId, productName, lensType, targetQty, onClose, onChanged }: Props): JSX.Element {
   const toast = useToast()
+  const pending = useRef(false)
   const [rows, setRows] = useState<LensStockRow[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [grp, setGrp] = useState<Grp>('can_loan')
 
   // bộ lọc số độ trong ma trận
@@ -55,7 +57,8 @@ export default function LensStockModal({ productId, productName, lensType, targe
   const [fSec, setFSec] = useState('') // Loạn (đơn) hoặc độ dưới (đa)
 
   // form nhập thêm — đơn tròng
-  const [sph, setSph] = useState('')
+  const [sphCan, setSphCan] = useState('')
+  const [sphVien, setSphVien] = useState('')
   const [cyl, setCyl] = useState('0')
   // form nhập thêm — đa tròng
   const [mSph, setMSph] = useState('')
@@ -71,22 +74,45 @@ export default function LensStockModal({ productId, productName, lensType, targe
   const [editL, setEditL] = useState('0')
   const [editR, setEditR] = useState('0')
 
-  function powerInputHandlers(value: string, setValue: (value: string) => void): {
+  function powerInputHandlers(value: string, setValue: (value: string) => void, signMode: LensPowerSignMode = 'preserve'): {
     onBlur: () => void
     onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void
   } {
     return {
-      onBlur: () => commitLensPowerInput(value, setValue),
+      onBlur: () => commitLensPowerInput(value, setValue, signMode),
       onKeyDown: (event) => {
-        if (event.key === 'Enter') commitLensPowerInput(value, setValue)
+        if (event.key === 'Enter') commitLensPowerInput(value, setValue, signMode)
       }
     }
   }
 
-  async function load(): Promise<void> {
+  function setCanInput(value: string): void {
+    setSphCan(value)
+    if (value.trim()) setSphVien('')
+  }
+
+  function setVienInput(value: string): void {
+    setSphVien(value)
+    if (value.trim()) setSphCan('')
+  }
+
+  async function load(): Promise<boolean> {
     setLoading(true)
-    setRows(await window.api.lens.byProduct(productId))
-    setLoading(false)
+    try {
+      setRows(await window.api.lens.byProduct(productId))
+      setLoadFailed(false)
+      return true
+    } catch (error) {
+      setLoadFailed(true)
+      toast.error('Không tải được tồn theo độ', error instanceof Error ? error.message : '')
+      return false
+    } finally { setLoading(false) }
+  }
+
+  async function refreshViews(): Promise<void> {
+    await load()
+    try { await onChanged?.() }
+    catch (error) { toast.error('Chưa tải lại được danh sách sản phẩm', error instanceof Error ? error.message : '') }
   }
 
   useEffect(() => {
@@ -131,36 +157,54 @@ export default function LensStockModal({ productId, productName, lensType, targe
   const total = isMulti ? multi.total : single.total
 
   async function addSingle(): Promise<void> {
-    if (sph.trim() === '' || cyl.trim() === '') return
-    const d = Math.max(0, Number(addQty) || 0)
-    if (d <= 0) return toast.error('Số lượng nhập phải > 0')
+    if (pending.current || loading || loadFailed) return
+    const rawCan = sphCan.trim()
+    const rawVien = sphVien.trim()
+    if ((rawCan === '' && rawVien === '') || cyl.trim() === '') return
+    if (rawCan !== '' && rawVien !== '') return toast.error('Chỉ nhập một ô Cận hoặc Viễn')
+    const nextSph = rawCan !== '' ? formatLensPowerInput(rawCan, 'negative') : formatLensPowerInput(rawVien, 'positive')
+    const nextCyl = formatLensPowerInput(cyl.trim(), 'negative')
+    const d = Number(addQty)
+    if (!Number.isSafeInteger(d) || d <= 0) return toast.error('Số lượng nhập phải là số nguyên lớn hơn 0')
+    pending.current = true
     setSaving(true)
     try {
-      await window.api.lens.addStockBatch({ productId, entries: [{ sph: sph.trim(), cyl: cyl.trim(), delta: d }] })
+      assertStockSaved(await window.api.lens.addStockBatch({ productId, entries: [{ sph: nextSph, cyl: nextCyl, delta: d }] }))
+      if (rawCan !== '') setSphCan(nextSph)
+      else setSphVien(nextSph)
+      setCyl(nextCyl)
       setAddQty('1')
-      await load()
-      onChanged?.()
-      const g = lensGroup(sph.trim(), cyl.trim())
+      await refreshViews()
+      const g = lensGroup(nextSph, nextCyl)
       const label = g === 'vien' || g === 'vien_loan' ? 'Viễn' : 'Cận'
-      toast.success('Đã nhập tồn theo độ', `${label} ${sph} / Loạn ${cyl}: +${d}`)
+      toast.success('Đã nhập tồn theo độ', `${label} ${nextSph} / Loạn ${nextCyl}: +${d}`)
+    } catch (error) {
+      toast.error('Chưa xác nhận được nhập tồn', `${error instanceof Error ? error.message : ''}. Kiểm tra tồn và lịch sử trước khi nhập lại.`)
+      await refreshViews()
     } finally {
+      pending.current = false
       setSaving(false)
     }
   }
 
   async function addMulti(): Promise<void> {
+    if (pending.current || loading || loadFailed) return
     if (mSph.trim() === '' || mAdd.trim() === '') return
-    const d = Math.max(0, Number(addQty) || 0)
-    if (d <= 0) return toast.error('Số lượng nhập phải > 0')
+    const d = Number(addQty)
+    if (!Number.isSafeInteger(d) || d <= 0) return toast.error('Số lượng nhập phải là số nguyên lớn hơn 0')
     const eyes: ('L' | 'R')[] = mEye === 'both' ? ['L', 'R'] : [mEye]
+    pending.current = true
     setSaving(true)
     try {
-      await window.api.lens.addStockBatch({ productId, entries: eyes.map((eye) => ({ sph: mSph.trim(), addPower: mAdd.trim(), eye, delta: d })) })
+      assertStockSaved(await window.api.lens.addStockBatch({ productId, entries: eyes.map((eye) => ({ sph: mSph.trim(), addPower: mAdd.trim(), eye, delta: d })) }))
       setAddQty('1')
-      await load()
-      onChanged?.()
+      await refreshViews()
       toast.success('Đã nhập đa tròng', `${mSph}/${mAdd} (${mEye === 'both' ? 'cả 2 mắt' : 'mắt ' + mEye}): +${d}`)
+    } catch (error) {
+      toast.error('Chưa xác nhận được nhập đa tròng', `${error instanceof Error ? error.message : ''}. Kiểm tra tồn và lịch sử trước khi nhập lại.`)
+      await refreshViews()
     } finally {
+      pending.current = false
       setSaving(false)
     }
   }
@@ -178,7 +222,9 @@ export default function LensStockModal({ productId, productName, lensType, targe
   }
 
   function parseStockQty(value: string): number {
-    return Math.max(0, Math.round(Number(value) || 0))
+    const quantity = Number(value)
+    if (!value.trim() || !Number.isSafeInteger(quantity) || quantity < 0) throw new Error('Tồn kho phải là số nguyên không âm')
+    return quantity
   }
 
   function currentSingleQty(s: string, c: string): number {
@@ -194,54 +240,47 @@ export default function LensStockModal({ productId, productName, lensType, targe
   }
 
   async function saveSingleSet(): Promise<void> {
-    if (selSph == null) return
+    if (pending.current || loading || loadFailed || selSph == null) return
+    pending.current = true
     setSaving(true)
     try {
       const oldQty = currentSingleQty(selSph, selCyl)
       const nextQty = parseStockQty(editVal)
-      if (nextQty > oldQty) {
-        await window.api.lens.addStockBatch({
-          productId,
-          note: `Đặt tồn tăng tròng theo độ: ${productName}`,
-          entries: [{ sph: selSph, cyl: selCyl, delta: nextQty - oldQty }]
-        })
-      } else if (nextQty < oldQty) {
-        await window.api.lens.setStock({ productId, sph: selSph, cyl: selCyl, qty: nextQty })
-      }
-      await load()
-      onChanged?.()
+      assertStockSaved(await window.api.lens.setStockBatch({ productId, note: `Đặt tồn tròng: ${productName}`,
+        entries: [{ sph: selSph, cyl: selCyl, qty: nextQty, expectedQty: oldQty }] }))
+      await refreshViews()
       const g = lensGroup(selSph, selCyl)
       const label = g === 'vien' || g === 'vien_loan' ? 'Viễn' : 'Cận'
       toast.success('Đã cập nhật tồn', `${label} ${selSph} / Loạn ${selCyl}: = ${nextQty}`)
+    } catch (error) {
+      toast.error('Chưa xác nhận được cập nhật tồn', `${error instanceof Error ? error.message : ''}. Kiểm tra số tồn tải lại trước khi lưu tiếp.`)
+      await refreshViews()
     } finally {
+      pending.current = false
       setSaving(false)
     }
   }
 
   async function saveMultiSet(): Promise<void> {
-    if (selSph == null) return
+    if (pending.current || loading || loadFailed || selSph == null) return
+    pending.current = true
     setSaving(true)
     try {
       const oldL = currentMultiQty(selSph, selAdd, 'L')
       const oldR = currentMultiQty(selSph, selAdd, 'R')
       const nextL = parseStockQty(editL)
       const nextR = parseStockQty(editR)
-      const entries: { sph: string; addPower: string; eye: 'L' | 'R'; delta: number }[] = []
-      if (nextL > oldL) entries.push({ sph: selSph, addPower: selAdd, eye: 'L', delta: nextL - oldL })
-      if (nextR > oldR) entries.push({ sph: selSph, addPower: selAdd, eye: 'R', delta: nextR - oldR })
-      if (entries.length) {
-        await window.api.lens.addStockBatch({
-          productId,
-          note: `Đặt tồn tăng tròng theo độ: ${productName}`,
-          entries
-        })
-      }
-      if (nextL < oldL) await window.api.lens.setStock({ productId, sph: selSph, addPower: selAdd, eye: 'L', qty: nextL })
-      if (nextR < oldR) await window.api.lens.setStock({ productId, sph: selSph, addPower: selAdd, eye: 'R', qty: nextR })
-      await load()
-      onChanged?.()
+      assertStockSaved(await window.api.lens.setStockBatch({ productId, note: `Đặt tồn đa tròng: ${productName}`, entries: [
+        { sph: selSph, addPower: selAdd, eye: 'L', qty: nextL, expectedQty: oldL },
+        { sph: selSph, addPower: selAdd, eye: 'R', qty: nextR, expectedQty: oldR }
+      ] }))
+      await refreshViews()
       toast.success('Đã cập nhật tồn đa tròng', `${selSph}/${selAdd}`)
+    } catch (error) {
+      toast.error('Chưa lưu được tồn đa tròng', `${error instanceof Error ? error.message : ''}. Kiểm tra số tồn tải lại trước khi tiếp tục.`)
+      await refreshViews()
     } finally {
+      pending.current = false
       setSaving(false)
     }
   }
@@ -261,36 +300,40 @@ export default function LensStockModal({ productId, productName, lensType, targe
     const sphs = [...sphSet].sort(absAscNum)
     const cyls = [...cylSet].sort(absAscNum)
     const sphLabel = grp === 'vien_loan' ? 'Viễn' : 'Cận'
-    if (!sphs.length || !cyls.length) return <p className="py-6 text-center text-sm text-slate-500">Không có độ khớp bộ lọc.</p>
+    if (!sphs.length || !cyls.length) return <p className="py-6 text-center text-sm text-slate-400">Không có độ phù hợp.</p>
     return (
       <div className="max-h-[42vh] overflow-auto rounded-xl border border-white/10">
-        <table className="text-xs">
+        <table className="text-base">
           <thead>
             <tr className="bg-white/[0.04]">
-              <th className="sticky left-0 top-0 z-20 bg-ink-800 px-2 py-1.5 text-left text-slate-400">Loạn ↓ / {sphLabel} →</th>
+              <th className="sticky left-0 top-0 z-20 whitespace-nowrap bg-ink-800 px-3 py-2 text-left text-sm text-slate-300">Loạn ↓ / {sphLabel} →</th>
               {sphs.map((s) => (
-                <th key={s} className="sticky top-0 z-10 bg-ink-800 px-2 py-1.5 text-center font-medium text-slate-300">
-                  {fmtPow(s)}
+                <th key={s} className="sticky top-0 z-10 bg-ink-800 px-3 py-2 text-center font-semibold text-slate-200">
+                  {powerText(s)}
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
             {cyls.map((c) => (
-              <tr key={c} className="border-t border-white/5">
-                <td className="sticky left-0 z-10 bg-ink-800 px-2 py-1 font-medium text-slate-300">{fmtPow(c)}</td>
+              <tr key={c} className="border-t border-white/10">
+                <td className="sticky left-0 z-10 bg-ink-800 px-3 font-semibold text-slate-200">{powerText(c)}</td>
                 {sphs.map((s) => {
                   const q = g[c]?.[s]
                   const sel = selSph === s && selCyl === c
                   return (
-                    <td
-                      key={s}
-                      onClick={() => selectSingle(s, c, q ?? 0)}
-                      className={`cursor-pointer px-2 py-1 text-center hover:bg-brand-500/20 ${
-                        sel ? 'bg-brand-500/30 text-white' : q == null ? 'text-slate-700' : q <= 0 ? 'text-rose-300' : 'text-white'
-                      }`}
-                    >
-                      {q == null ? '·' : q}
+                    <td key={s} className="p-0">
+                      <button
+                        type="button"
+                        aria-label={`${sphLabel} ${powerText(s)}, loạn ${powerText(c)}, tồn ${q ?? 0}`}
+                        aria-pressed={sel}
+                        onClick={() => selectSingle(s, c, q ?? 0)}
+                        className={`min-h-[44px] w-full min-w-[56px] px-3 text-center hover:bg-brand-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-300 ${
+                          sel ? 'bg-brand-500/40 font-bold text-white' : q == null ? 'text-slate-500' : q <= 0 ? 'text-rose-300' : 'font-semibold text-white'
+                        }`}
+                      >
+                        {q == null ? '·' : q}
+                      </button>
                     </td>
                   )
                 })}
@@ -305,21 +348,23 @@ export default function LensStockModal({ productId, productName, lensType, targe
   // Danh sách phẳng cho nhóm Cận/Viễn thường — sắp xếp theo trị tuyệt đối tăng dần.
   function renderFlatList(list: LensStockRow[]): JSX.Element {
     const sorted = [...list].filter((r) => matchNum(r.sph, fSph)).sort((a, b) => absAscNum(a.sph, b.sph))
-    if (!sorted.length) return <p className="py-6 text-center text-sm text-slate-500">Không có độ khớp bộ lọc.</p>
+    if (!sorted.length) return <p className="py-6 text-center text-slate-300">Không có độ phù hợp.</p>
     return (
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex max-h-[42vh] flex-wrap gap-2 overflow-y-auto">
         {sorted.map((r) => {
           const sel = selSph === r.sph && selCyl === r.cyl
           return (
             <button
               key={r.sph}
+              type="button"
+              aria-pressed={sel}
               onClick={() => selectSingle(r.sph, r.cyl, r.quantity)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs ${
-                sel ? 'border-brand-400 bg-brand-500/25' : 'border-white/10 bg-white/5 hover:bg-white/10'
+              className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3 text-base ${
+                sel ? 'border-brand-400 bg-brand-500/30' : 'border-white/15 bg-white/5 hover:bg-white/10'
               }`}
             >
-              <span className="text-slate-300">{fmtPow(r.sph)}</span>
-              <span className={r.quantity <= 0 ? 'text-rose-300' : 'font-semibold text-white'}>{r.quantity}</span>
+              <span className="text-slate-300">{powerText(r.sph)}</span>
+              <span className={r.quantity <= 0 ? 'text-rose-300' : 'font-bold text-white'}>{r.quantity}</span>
             </button>
           )
         })}
@@ -342,8 +387,10 @@ export default function LensStockModal({ productId, productName, lensType, targe
     ) : null
 
   return (
-    <Modal open title={`Tồn theo số độ — ${productName}`} onClose={onClose} width="max-w-5xl">
+    <Modal open title={`Tồn theo số độ — ${productName}`} onClose={() => { if (!pending.current) onClose() }} width="max-w-5xl">
       {targetBanner}
+      {loadFailed && <div role="alert" className="mb-3 text-sm text-amber-200">Chưa tải được tồn hiện tại. Tải lại trước khi sửa số lượng. <button disabled={loading} className="btn-ghost" onClick={() => load()}>Tải lại tồn</button></div>}
+      <fieldset disabled={saving || loading || loadFailed} className="min-w-0">
 
       {/* Form nhập thêm */}
       {isMulti ? (
@@ -351,15 +398,15 @@ export default function LensStockModal({ productId, productName, lensType, targe
           <PackagePlus className="mb-2 h-5 w-5 text-brand-300" />
           <div>
             <label className="label">Độ trên (SPH)</label>
-            <input className="input h-9 w-24 py-1" placeholder="0" value={mSph} onChange={(e) => setMSph(e.target.value)} {...powerInputHandlers(mSph, setMSph)} />
+            <input className="input w-28" placeholder="0" value={mSph} onChange={(e) => setMSph(e.target.value)} {...powerInputHandlers(mSph, setMSph)} />
           </div>
           <div>
             <label className="label">Độ dưới (ADD)</label>
-            <input className="input h-9 w-24 py-1" placeholder="+1.50" value={mAdd} onChange={(e) => setMAdd(e.target.value)} {...powerInputHandlers(mAdd, setMAdd)} />
+            <input className="input w-28" placeholder="+1.50" value={mAdd} onChange={(e) => setMAdd(e.target.value)} {...powerInputHandlers(mAdd, setMAdd, 'positive')} />
           </div>
           <div>
             <label className="label">Mắt</label>
-            <select className="input h-9 w-28 py-1" value={mEye} onChange={(e) => setMEye(e.target.value as 'both' | 'L' | 'R')}>
+            <select className="input w-36" value={mEye} onChange={(e) => setMEye(e.target.value as 'both' | 'L' | 'R')}>
               <option value="both">Cả 2 mắt</option>
               <option value="L">Trái (L)</option>
               <option value="R">Phải (R)</option>
@@ -367,9 +414,9 @@ export default function LensStockModal({ productId, productName, lensType, targe
           </div>
           <div>
             <label className="label">SL / mắt</label>
-            <input className="input h-9 w-20 py-1" type="number" min={0} value={addQty} onChange={(e) => setAddQty(e.target.value)} />
+            <input className="input w-24" type="number" min={0} value={addQty} onChange={(e) => setAddQty(e.target.value)} />
           </div>
-          <button className="btn-primary h-9 py-1" onClick={addMulti} disabled={saving || !mSph.trim() || !mAdd.trim()}>
+          <button className="btn-primary" onClick={addMulti} disabled={saving || !mSph.trim() || !mAdd.trim()}>
             Nhập thêm
           </button>
           <span className="ml-auto mb-2 text-sm text-slate-300">
@@ -380,18 +427,22 @@ export default function LensStockModal({ productId, productName, lensType, targe
         <div className="mb-3 flex flex-wrap items-end gap-2 rounded-xl glass p-3">
           <PackagePlus className="mb-2 h-5 w-5 text-brand-300" />
           <div>
-            <label className="label">Cận / Viễn (SPH)</label>
-            <input className="input h-9 w-28 py-1" placeholder="-2.5 / +1.5" value={sph} onChange={(e) => setSph(e.target.value)} {...powerInputHandlers(sph, setSph)} />
+            <label className="label">Độ cận (SPH -)</label>
+            <input className="input w-28" placeholder="vd 2.50" value={sphCan} onChange={(e) => setCanInput(e.target.value)} {...powerInputHandlers(sphCan, setSphCan, 'negative')} />
+          </div>
+          <div>
+            <label className="label">Độ viễn (SPH +)</label>
+            <input className="input w-28" placeholder="vd 1.50" value={sphVien} onChange={(e) => setVienInput(e.target.value)} {...powerInputHandlers(sphVien, setSphVien, 'positive')} />
           </div>
           <div>
             <label className="label">Loạn (CYL)</label>
-            <input className="input h-9 w-24 py-1" placeholder="0" value={cyl} onChange={(e) => setCyl(e.target.value)} {...powerInputHandlers(cyl, setCyl)} />
+            <input className="input w-28" placeholder="0" value={cyl} onChange={(e) => setCyl(e.target.value)} {...powerInputHandlers(cyl, setCyl, 'negative')} />
           </div>
           <div>
             <label className="label">Số lượng nhập</label>
-            <input className="input h-9 w-24 py-1" type="number" min={0} value={addQty} onChange={(e) => setAddQty(e.target.value)} />
+            <input className="input w-28" type="number" min={0} value={addQty} onChange={(e) => setAddQty(e.target.value)} />
           </div>
-          <button className="btn-primary h-9 py-1" onClick={addSingle} disabled={saving || !sph.trim() || !cyl.trim()}>
+          <button className="btn-primary" onClick={addSingle} disabled={saving || (!sphCan.trim() && !sphVien.trim()) || !cyl.trim()}>
             Nhập thêm
           </button>
           <span className="ml-auto mb-2 text-sm text-slate-300">
@@ -404,15 +455,15 @@ export default function LensStockModal({ productId, productName, lensType, targe
       <div className="mb-3 flex flex-wrap items-end gap-2">
         <div>
           <label className="label">{isMulti ? 'Lọc độ trên' : 'Lọc Cận'}</label>
-          <input className="input h-9 w-24 py-1" placeholder="vd -2" value={fSph} onChange={(e) => setFSph(e.target.value)} {...powerInputHandlers(fSph, setFSph)} />
+          <input className="input w-28" placeholder="vd -2" value={fSph} onChange={(e) => setFSph(e.target.value)} {...powerInputHandlers(fSph, setFSph)} />
         </div>
         <div>
           <label className="label">{isMulti ? 'Lọc độ dưới' : 'Lọc Loạn'}</label>
-          <input className="input h-9 w-24 py-1" placeholder={isMulti ? 'vd +2' : 'vd -1'} value={fSec} onChange={(e) => setFSec(e.target.value)} {...powerInputHandlers(fSec, setFSec)} />
+          <input className="input w-28" placeholder={isMulti ? 'vd +2' : 'vd -1'} value={fSec} onChange={(e) => setFSec(e.target.value)} {...powerInputHandlers(fSec, setFSec, isMulti ? 'positive' : 'negative')} />
         </div>
         {(fSph || fSec) && (
-          <button className="btn-ghost h-9 py-1" onClick={() => { setFSph(''); setFSec('') }}>
-            Xóa lọc
+          <button className="btn-ghost" onClick={() => { setFSph(''); setFSec('') }}>
+            Bỏ lọc
           </button>
         )}
 
@@ -422,37 +473,37 @@ export default function LensStockModal({ productId, productName, lensType, targe
             <Pencil className="mb-1.5 h-4 w-4 text-brand-300" />
             {isMulti ? (
               <>
-                <span className="mb-1.5 text-xs text-slate-300">
-                  {fmtPow(selSph)}/{fmtPow(selAdd)}
+                <span className="mb-3 text-base font-semibold text-white">
+                  {powerText(selSph)}/{powerText(selAdd)}
                 </span>
                 <div>
                   <label className="label">Trái (L)</label>
-                  <input className="input h-9 w-20 py-1" type="number" min={0} value={editL} onChange={(e) => setEditL(e.target.value)} />
+                  <input className="input w-24" type="number" min={0} value={editL} onChange={(e) => setEditL(e.target.value)} />
                 </div>
                 <div>
                   <label className="label">Phải (R)</label>
-                  <input className="input h-9 w-20 py-1" type="number" min={0} value={editR} onChange={(e) => setEditR(e.target.value)} />
+                  <input className="input w-24" type="number" min={0} value={editR} onChange={(e) => setEditR(e.target.value)} />
                 </div>
-                <button className="btn-primary h-9 py-1" onClick={saveMultiSet} disabled={saving}>
+                <button className="btn-primary" onClick={saveMultiSet} disabled={saving}>
                   Lưu
                 </button>
               </>
             ) : (
               <>
-                <span className="mb-1.5 text-xs text-slate-300">
-                  {lensGroup(selSph, selCyl) === 'vien' || lensGroup(selSph, selCyl) === 'vien_loan' ? 'Viễn' : 'Cận'} {fmtPow(selSph)}{' '}
-                  {parseFloat(selCyl) !== 0 ? `/ Loạn ${fmtPow(selCyl)}` : '(không loạn)'}
+                <span className="mb-3 text-base font-semibold text-white">
+                  {lensGroup(selSph, selCyl) === 'vien' || lensGroup(selSph, selCyl) === 'vien_loan' ? 'Viễn' : 'Cận'} {powerText(selSph)}{' '}
+                  {parseFloat(selCyl) !== 0 ? `/ Loạn ${powerText(selCyl)}` : '(không loạn)'}
                 </span>
                 <div>
                   <label className="label">Đặt tồn =</label>
-                  <input className="input h-9 w-20 py-1" type="number" min={0} value={editVal} onChange={(e) => setEditVal(e.target.value)} />
+                  <input className="input w-24" type="number" min={0} value={editVal} onChange={(e) => setEditVal(e.target.value)} />
                 </div>
-                <button className="btn-primary h-9 py-1" onClick={saveSingleSet} disabled={saving}>
+                <button className="btn-primary" onClick={saveSingleSet} disabled={saving}>
                   Lưu
                 </button>
               </>
             )}
-            <button className="btn-ghost h-9 py-1" onClick={() => setSelSph(null)}>
+            <button className="btn-ghost" onClick={() => setSelSph(null)}>
               Đóng
             </button>
           </div>
@@ -460,45 +511,49 @@ export default function LensStockModal({ productId, productName, lensType, targe
       </div>
 
       {loading ? (
-        <p className="py-8 text-center text-sm text-slate-500">Đang tải...</p>
-      ) : rows.length === 0 ? (
-        <p className="py-8 text-center text-sm text-slate-500">Chưa có tồn theo độ. Dùng ô "Nhập thêm" phía trên để thêm.</p>
+        <p className="py-8 text-center text-slate-300">Đang tải...</p>
+      ) : loadFailed ? null : rows.length === 0 ? (
+        <p className="py-8 text-center text-slate-300">Chưa có tồn. Nhập số độ và số lượng ở trên rồi bấm “Nhập thêm”.</p>
       ) : isMulti ? (
         <div className="max-h-[42vh] overflow-auto rounded-xl border border-white/10">
-          <table className="text-xs">
+          <table className="text-base">
             <thead>
               <tr className="bg-white/[0.04]">
-                <th className="sticky left-0 top-0 z-20 bg-ink-800 px-2 py-1.5 text-left text-slate-400">Độ dưới ↓ / Độ trên →</th>
+                <th className="sticky left-0 top-0 z-20 whitespace-nowrap bg-ink-800 px-3 py-2 text-left text-sm text-slate-300">Độ dưới ↓ / Độ trên →</th>
                 {multi.sphs.filter((s) => matchNum(s, fSph)).map((s) => (
-                  <th key={s} className="sticky top-0 z-10 bg-ink-800 px-2 py-1.5 text-center font-medium text-slate-300">
-                    {fmtPow(s)}
+                  <th key={s} className="sticky top-0 z-10 bg-ink-800 px-3 py-2 text-center font-semibold text-slate-200">
+                    {powerText(s)}
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {multi.adds.filter((a) => matchNum(a, fSec)).map((a) => (
-                <tr key={a} className="border-t border-white/5">
-                  <td className="sticky left-0 z-10 bg-ink-800 px-2 py-1 font-medium text-slate-300">{fmtPow(a)}</td>
+                <tr key={a} className="border-t border-white/10">
+                  <td className="sticky left-0 z-10 bg-ink-800 px-3 font-semibold text-slate-200">{powerText(a)}</td>
                   {multi.sphs.filter((s) => matchNum(s, fSph)).map((s) => {
-                    const cell = multi.grid[a]?.[s]
+                    const cell = multi.grid[a]?.[s] ?? { L: 0, R: 0 }
                     const sel = selSph === s && selAdd === a
-                    if (!cell || (cell.L === 0 && cell.R === 0))
-                      return (
-                        <td key={s} onClick={() => selectMulti(s, a, 0, 0)} className={`cursor-pointer px-2 py-1 text-center hover:bg-brand-500/20 ${sel ? 'bg-brand-500/30' : 'text-slate-700'}`}>
-                          ·
-                        </td>
-                      )
                     return (
-                      <td
-                        key={s}
-                        onClick={() => selectMulti(s, a, cell.L, cell.R)}
-                        className={`cursor-pointer px-2 py-1 text-center hover:bg-brand-500/20 ${sel ? 'bg-brand-500/30' : 'text-white'}`}
-                        title={`Trái ${cell.L} · Phải ${cell.R}`}
-                      >
-                        <span className={cell.L > 0 ? 'text-sky-300' : 'text-slate-600'}>{cell.L}</span>
-                        <span className="text-slate-600">/</span>
-                        <span className={cell.R > 0 ? 'text-emerald-300' : 'text-slate-600'}>{cell.R}</span>
+                      <td key={s} className="p-0">
+                        <button
+                          type="button"
+                          aria-label={`Độ trên ${powerText(s)}, độ dưới ${powerText(a)}, trái ${cell.L}, phải ${cell.R}`}
+                          aria-pressed={sel}
+                          title={`Trái ${cell.L} · Phải ${cell.R}`}
+                          onClick={() => selectMulti(s, a, cell.L, cell.R)}
+                          className={`min-h-[44px] w-full min-w-[64px] whitespace-nowrap px-3 text-center font-semibold hover:bg-brand-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-300 ${sel ? 'bg-brand-500/40' : ''}`}
+                        >
+                          {cell.L === 0 && cell.R === 0 ? (
+                            <span className="text-slate-500">·</span>
+                          ) : (
+                            <>
+                              <span className={cell.L > 0 ? 'text-sky-300' : 'text-slate-400'}>{cell.L}</span>
+                              <span className="text-slate-400">/</span>
+                              <span className={cell.R > 0 ? 'text-emerald-300' : 'text-slate-400'}>{cell.R}</span>
+                            </>
+                          )}
+                        </button>
                       </td>
                     )
                   })}
@@ -514,14 +569,14 @@ export default function LensStockModal({ productId, productName, lensType, targe
               <button
                 key={g}
                 onClick={() => setGrp(g)}
-                className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${grp === g ? 'bg-brand-500/25 text-white' : 'text-slate-300 hover:text-white'}`}
+                className={`min-h-[44px] rounded-lg px-4 text-base font-semibold transition ${grp === g ? 'bg-brand-500/25 text-white' : 'text-slate-300 hover:text-white'}`}
               >
-                {GRP_LABEL[g]} <span className="text-xs text-slate-400">({single.totals[g]})</span>
+                {GRP_LABEL[g]} <span className="text-sm text-slate-300">({single.totals[g]})</span>
               </button>
             ))}
           </div>
           {single.groups[grp].length === 0 ? (
-            <p className="py-8 text-center text-sm text-slate-500">Không có tồn ở nhóm "{GRP_LABEL[grp]}".</p>
+            <p className="py-8 text-center text-slate-300">Không có tồn {GRP_LABEL[grp]}.</p>
           ) : grp === 'can_loan' || grp === 'vien_loan' ? (
             renderLoanGrid(single.groups[grp])
           ) : (
@@ -529,11 +584,10 @@ export default function LensStockModal({ productId, productName, lensType, targe
           )}
         </div>
       )}
-      <p className="mt-3 text-xs text-slate-500">
-        {isMulti
-          ? 'Bấm vào 1 ô để xem/sửa số lượng theo Trái (xanh dương) / Phải (xanh lá). Dùng ô "Lọc" để thu gọn ma trận.'
-          : 'Cận = SPH âm, Viễn = SPH dương, "loạn" = có CYL. Bấm 1 ô/độ để xem và đặt lại số lượng. Giảm số lượng sẽ tự vào Xuất kho.'}
+      <p className="mt-3 text-sm text-slate-300">
+        {isMulti ? 'Bấm một ô để sửa số lượng. Xanh dương là mắt trái, xanh lá là mắt phải.' : 'Bấm một ô để sửa số lượng.'}
       </p>
+      </fieldset>
     </Modal>
   )
 }

@@ -1,33 +1,31 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { TrendingUp, Receipt, Package, Trophy, PackageX, Building2, BarChart3 } from 'lucide-react'
 import { formatVND, formatNumber, localISO } from '../lib/format'
-
-const SOURCE_LABEL: Record<string, string> = {
-  pos: 'Bán tại quầy',
-  'xuat-gong': 'Xuất kho (gọng)',
-  'xuat-trong': 'Xuất kho (tròng)',
-  'danh-ba': 'Danh bạ khách',
-  'dieu-chinh': 'Điều chỉnh tồn'
-}
+import { sourceLabel } from '../lib/invoiceSource'
+import FitNumber from '../components/FitNumber'
+import { useToast } from '../components/Toast'
+import { useOwner } from '../components/OwnerPin'
 
 function StatCard({ label, value, icon: Icon, hint }: { label: string; value: string; icon: typeof TrendingUp; hint?: string }): JSX.Element {
   return (
     <div className="glass-card p-5">
-      <div className="flex items-start justify-between">
-        <div>
-          <p className="text-xs uppercase tracking-wide text-slate-400">{label}</p>
-          <p className="mt-2 text-2xl font-bold text-white">{value}</p>
-          {hint && <p className="mt-1 text-xs text-slate-400">{hint}</p>}
-        </div>
-        <div className="grid h-12 w-12 place-items-center rounded-xl bg-gradient-to-br from-brand-500/30 to-brand-600/5">
-          <Icon className="h-6 w-6 text-white" strokeWidth={1.7} />
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-base font-semibold text-slate-200">{label}</p>
+        <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-brand-500/30 to-brand-600/5">
+          <Icon aria-hidden="true" className="h-5 w-5 text-white" strokeWidth={1.7} />
         </div>
       </div>
+      <FitNumber className="mt-2" size="1.5rem">{value}</FitNumber>
+      {hint && <p className="mt-1 text-sm text-slate-300">{hint}</p>}
     </div>
   )
 }
 
 export default function Reports(): JSX.Element {
+  const toast = useToast()
+  const unlock = useOwner()
+  const [locked, setLocked] = useState(false)
+  const loadRequest = useRef(0)
   const [kind, setKind] = useState<'gong' | 'trong'>('gong')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
@@ -37,19 +35,28 @@ export default function Reports(): JSX.Element {
   const [loading, setLoading] = useState(true)
 
   async function load(): Promise<void> {
+    const request = ++loadRequest.current
     setLoading(true)
+    try {
+    const allowed = await unlock()
+    if (request !== loadRequest.current) return
+    setLocked(!allowed)
+    if (!allowed) { setData(null); return }
     const d = await window.api.reports.summary({
       from: from || undefined,
       to: to || undefined,
       companyId: kind === 'trong' || !companyId ? null : Number(companyId),
       kind
     })
-    setData(d)
-    setLoading(false)
+    if (request === loadRequest.current) setData(d)
+    } catch (error) {
+      // Không để lại số của khoảng ngày cũ dưới bộ lọc mới.
+      if (request === loadRequest.current) { setData(null); toast.error('Chưa tải được báo cáo', error instanceof Error ? error.message : String(error)) }
+    } finally { if (request === loadRequest.current) setLoading(false) }
   }
 
   useEffect(() => {
-    window.api.variants.companies().then(setCompanies).catch(console.error)
+    window.api.variants.companies().then(setCompanies).catch((error) => toast.error('Chưa tải được danh sách công ty', String(error)))
   }, [])
 
   // Tự tải lại khi đổi công ty / loại / khoảng ngày (gồm các nút lọc nhanh)
@@ -85,8 +92,18 @@ export default function Reports(): JSX.Element {
   const tInvoices = scoped ? scoped.invoices : data?.totals.invoices
   const tQty = scoped ? scoped.qty : data?.totals.qty
 
+  if (locked) return (
+    <div data-reports-locked className="glass-card flex flex-wrap items-center gap-4 p-5">
+      <p className="text-lg text-slate-100">Báo cáo đang khóa.</p>
+      <button type="button" className="btn-primary" onClick={() => void load()}>Nhập mã PIN</button>
+    </div>
+  )
+
   return (
     <div className="space-y-5">
+      {!!data?.unallocated?.invoices && <div className="glass-card border border-amber-400/30 p-4 text-sm text-amber-100">
+        Có {formatNumber(data.unallocated.invoices)} hóa đơn có {formatVND(data.unallocated.revenue)} chưa phân bổ rõ vào dòng hàng/loại hàng. Tổng tiền vẫn lấy từ hóa đơn; cần đối chiếu nguồn trước khi dùng chi tiết phân loại.
+      </div>}
       {/* Tab loại */}
       <div className="inline-flex gap-1 rounded-xl glass p-1">
         {(
@@ -98,7 +115,7 @@ export default function Reports(): JSX.Element {
           <button
             key={k}
             onClick={() => setKind(k)}
-            className={`rounded-lg px-4 py-2 text-sm font-medium transition ${
+            className={`min-h-[44px] rounded-lg px-4 text-base font-semibold transition ${
               kind === k ? 'bg-brand-500/25 text-white' : 'text-slate-300 hover:text-white'
             }`}
           >
@@ -134,7 +151,7 @@ export default function Reports(): JSX.Element {
         <button className="btn-primary" onClick={load}>
           Xem báo cáo
         </button>
-        <div className="ml-auto flex gap-1.5">
+        <div className="ml-auto flex flex-wrap gap-2">
           {[
             ['Hôm nay', () => quick(1)],
             ['7 ngày', () => quick(7)],
@@ -145,7 +162,7 @@ export default function Reports(): JSX.Element {
             <button
               key={label as string}
               onClick={fn as () => void}
-              className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs text-slate-300 hover:bg-white/10"
+              className="btn-ghost"
             >
               {label as string}
             </button>
@@ -153,16 +170,18 @@ export default function Reports(): JSX.Element {
         </div>
       </div>
 
+      {/* Đang tải lại thì làm mờ số cũ, tránh hiện nhầm "Chưa có dữ liệu". */}
+      <div aria-busy={loading} className={`space-y-5 transition-opacity ${loading && data ? 'opacity-60' : ''}`}>
       {/* Tổng quan */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <StatCard
           label={scoped ? `Doanh thu — ${scoped.company}` : 'Tổng doanh thu'}
-          value={formatVND(tRevenue)}
+          value={data ? formatVND(tRevenue) : '—'}
           icon={TrendingUp}
           hint={loading ? 'Đang tải...' : undefined}
         />
-        <StatCard label="Số đơn" value={formatNumber(tInvoices)} icon={Receipt} />
-        <StatCard label="Số lượng bán" value={formatNumber(tQty)} icon={Package} />
+        <StatCard label="Số đơn" value={data ? formatNumber(tInvoices) : '—'} icon={Receipt} />
+        <StatCard label="Số lượng bán" value={data ? formatNumber(tQty) : '—'} icon={Package} />
       </div>
 
       {/* Theo nguồn */}
@@ -170,8 +189,8 @@ export default function Reports(): JSX.Element {
         <div className="flex flex-wrap gap-2">
           {data.bySource.map((s) => (
             <span key={s.source} className="chip">
-              {SOURCE_LABEL[s.source] ?? s.source}: <span className="ml-1 text-white">{formatVND(s.revenue)}</span>
-              <span className="ml-1 text-slate-500">({s.invoices})</span>
+              {sourceLabel(s.source)}: <span className="ml-1 font-semibold text-white">{formatVND(s.revenue)}</span>
+              <span className="ml-1 text-slate-300">({formatNumber(s.invoices)} đơn)</span>
             </span>
           ))}
         </div>
@@ -187,7 +206,7 @@ export default function Reports(): JSX.Element {
         <div className="space-y-2">
           {(data?.byCompany ?? []).slice(0, 15).map((c) => (
             <div key={c.companyId ?? c.company} className="flex items-center gap-3">
-              <span className="w-44 shrink-0 truncate text-sm text-slate-200">
+              <span className="w-48 shrink-0 truncate text-base text-slate-100" title={c.company}>
                 {c.isOfficial ? '★ ' : ''}
                 {c.company}
               </span>
@@ -197,11 +216,12 @@ export default function Reports(): JSX.Element {
                   style={{ width: `${(c.revenue / maxCompanyRev) * 100}%` }}
                 />
               </div>
-              <span className="w-32 shrink-0 text-right text-sm text-white">{formatVND(c.revenue)}</span>
-              <span className="w-16 shrink-0 text-right text-xs text-slate-400">{formatNumber(c.qty)} cái</span>
+              <span className="w-40 shrink-0 text-right text-base font-semibold text-white">{formatVND(c.revenue)}</span>
+              <span className="w-24 shrink-0 text-right text-sm text-slate-300">{formatNumber(c.qty)} cái</span>
             </div>
           ))}
-          {(!data || data.byCompany.length === 0) && <p className="py-6 text-center text-sm text-slate-500">Chưa có dữ liệu</p>}
+          {(data?.byCompany.length ?? 0) > 15 && <p className="pt-1 text-sm text-slate-300">Còn {formatNumber(data!.byCompany.length - 15)} công ty bán ít hơn.</p>}
+          {(!data || data.byCompany.length === 0) && <p className="py-6 text-center text-slate-300">{loading ? 'Đang tải...' : data ? 'Chưa có dữ liệu' : 'Chưa tải được'}</p>}
         </div>
       </div>
       )}
@@ -216,8 +236,8 @@ export default function Reports(): JSX.Element {
           <div className="space-y-2.5">
             {(data?.bestSellers ?? []).slice(0, 15).map((p, i) => (
               <div key={p.id} className="flex items-center gap-3">
-                <span className="w-5 shrink-0 text-center text-xs text-slate-500">{i + 1}</span>
-                <span className="w-48 shrink-0 truncate text-sm text-slate-200" title={p.name}>
+                <span className="w-7 shrink-0 text-center text-sm text-slate-300">{i + 1}</span>
+                <span className="w-56 shrink-0 truncate text-base text-slate-100" title={p.name}>
                   {p.name}
                 </span>
                 <div className="flex h-3 flex-1 items-center overflow-hidden rounded-full bg-white/5">
@@ -226,12 +246,12 @@ export default function Reports(): JSX.Element {
                     style={{ width: `${(p.sold / maxTrongSold) * 100}%` }}
                   />
                 </div>
-                <span className="w-20 shrink-0 text-right text-sm text-accent-300">{formatNumber(p.sold)} cái</span>
-                <span className="w-28 shrink-0 text-right text-sm text-slate-300">{formatVND(p.revenue)}</span>
+                <span className="w-24 shrink-0 text-right text-base text-accent-300">{formatNumber(p.sold)} cái</span>
+                <span className="w-40 shrink-0 text-right text-base text-slate-200">{formatVND(p.revenue)}</span>
               </div>
             ))}
             {(!data || data.bestSellers.length === 0) && (
-              <p className="py-6 text-center text-sm text-slate-500">Chưa có giao dịch</p>
+              <p className="py-6 text-center text-slate-300">{loading ? 'Đang tải...' : data ? 'Chưa có giao dịch' : 'Chưa tải được'}</p>
             )}
           </div>
         </div>
@@ -247,16 +267,16 @@ export default function Reports(): JSX.Element {
             </div>
             <div className="space-y-1.5">
               {(data?.bestSellers ?? []).map((p, i) => (
-                <div key={p.id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-white/5">
-                  <span className="w-5 text-center text-xs text-slate-500">{i + 1}</span>
-                  <span className="min-w-0 flex-1 truncate text-slate-200">
-                    {p.name} <span className="text-xs text-slate-500">· {p.company || '—'}</span>
+                <div key={p.id} className="flex items-center gap-2 rounded-lg px-2 py-2 text-base hover:bg-white/5" title={p.name}>
+                  <span className="w-7 shrink-0 text-center text-sm text-slate-300">{i + 1}</span>
+                  <span className="min-w-0 flex-1 truncate text-slate-100">
+                    {p.name} <span className="text-sm text-slate-300">· {p.company || '—'}</span>
                   </span>
                   <span className="shrink-0 text-accent-300">{formatNumber(p.sold)} cái</span>
-                  <span className="w-24 shrink-0 text-right text-slate-300">{formatVND(p.revenue)}</span>
+                  <span className="w-32 shrink-0 text-right text-slate-200">{formatVND(p.revenue)}</span>
                 </div>
               ))}
-              {(!data || data.bestSellers.length === 0) && <p className="py-6 text-center text-sm text-slate-500">Chưa có giao dịch</p>}
+              {(!data || data.bestSellers.length === 0) && <p className="py-6 text-center text-slate-300">{loading ? 'Đang tải...' : data ? 'Chưa có giao dịch' : 'Chưa tải được'}</p>}
             </div>
           </div>
 
@@ -267,18 +287,19 @@ export default function Reports(): JSX.Element {
             </div>
             <div className="space-y-1.5">
               {(data?.worstSellers ?? []).map((p) => (
-                <div key={p.id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-white/5">
-                  <span className="min-w-0 flex-1 truncate text-slate-200">
-                    {p.name} <span className="text-xs text-slate-500">· {p.company || '—'}</span>
+                <div key={p.id} className="flex items-center gap-2 rounded-lg px-2 py-2 text-base hover:bg-white/5" title={p.name}>
+                  <span className="min-w-0 flex-1 truncate text-slate-100">
+                    {p.name} <span className="text-sm text-slate-300">· {p.company || '—'}</span>
                   </span>
                   <span className="shrink-0 text-rose-300">Tồn {formatNumber(p.stock)}</span>
                 </div>
               ))}
-              {(!data || data.worstSellers.length === 0) && <p className="py-6 text-center text-sm text-slate-500">Không có</p>}
+              {(!data || data.worstSellers.length === 0) && <p className="py-6 text-center text-slate-300">{loading ? 'Đang tải...' : 'Không có'}</p>}
             </div>
           </div>
         </div>
       )}
+      </div>
     </div>
   )
 }

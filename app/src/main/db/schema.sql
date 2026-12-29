@@ -104,6 +104,24 @@ CREATE TABLE IF NOT EXISTS customers (
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 
+-- Lần khách ghé không kèm hóa đơn (bảo hành, chỉnh kính, đo mắt...). Lần mua hàng lấy thẳng từ invoices.
+CREATE TABLE IF NOT EXISTS customer_visits (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  date        TEXT NOT NULL,
+  note        TEXT,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_customer_visits_customer ON customer_visits(customer_id, date);
+
+-- Đã gọi nhắc khách đo lại mắt; không tính là một lần ghé.
+CREATE TABLE IF NOT EXISTS customer_reminders (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  date        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_customer_reminders_customer ON customer_reminders(customer_id, date);
+
 CREATE TABLE IF NOT EXISTS invoices (
   id             INTEGER PRIMARY KEY AUTOINCREMENT,
   code           TEXT,
@@ -142,6 +160,7 @@ CREATE TABLE IF NOT EXISTS invoice_items (
   invoice_id      INTEGER NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
   variant_id      INTEGER REFERENCES variants(id),
   line_type       TEXT,
+  stock_source    TEXT CHECK(stock_source IN ('inventory', 'lens')),
   quantity        INTEGER NOT NULL DEFAULT 1,
   unit_price      REAL NOT NULL DEFAULT 0,
   amount          REAL NOT NULL DEFAULT 0,
@@ -197,3 +216,9 @@ CREATE INDEX IF NOT EXISTS idx_variants_product   ON variants(product_id);
 CREATE INDEX IF NOT EXISTS idx_invoice_items_inv  ON invoice_items(invoice_id);
 CREATE INDEX IF NOT EXISTS idx_prescriptions_cust ON prescriptions(customer_id);
 CREATE INDEX IF NOT EXISTS idx_invoices_date      ON invoices(date);
+-- Danh sách khách, xóa hóa đơn, lịch sử nhập và kiểm hàng tra theo các cột này; thiếu chỉ mục thì chậm dần theo số hóa đơn.
+CREATE INDEX IF NOT EXISTS idx_invoices_customer  ON invoices(customer_id);
+CREATE INDEX IF NOT EXISTS idx_invoice_items_var  ON invoice_items(variant_id);
+CREATE INDEX IF NOT EXISTS idx_stock_in_items_doc ON stock_in_items(stock_in_id);
+CREATE INDEX IF NOT EXISTS idx_stock_in_items_var ON stock_in_items(variant_id);
+CREATE INDEX IF NOT EXISTS idx_prescriptions_inv  ON prescriptions(invoice_id);

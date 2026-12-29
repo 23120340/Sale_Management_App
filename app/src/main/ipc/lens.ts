@@ -3,10 +3,14 @@ import type Database from 'better-sqlite3'
 import { rawDb } from '../db'
 import { logStockOutAdjustment } from '../lib/adjust'
 import { logActivity } from '../lib/activityLog'
+import { finiteNumber, integerValue, recordInput, referenceId, textValue } from '../lib/mutationValidation'
 import {
   adjustLensStockQuantity,
   findMissingMultiDegrees,
   findMissingSingleDegrees,
+  getLensStockQuantity,
+  normalizeCylinderPower,
+  newLensStockKey,
   normalizeLensStockRows,
   parseLensPower,
   resyncTrongInventory,
@@ -43,13 +47,43 @@ function getLensStockInProduct(db: Database.Database, productId: number): LensSt
       `SELECT p.name AS productName, p.cost_price AS costPrice, v.id AS variantId
        FROM products p
        JOIN variants v ON v.product_id = p.id
-       WHERE p.id = ?
+       JOIN categories c ON c.id=p.category_id
+       WHERE p.id = ? AND c.group_name='Tròng' AND p.status <> 'inactive'
        ORDER BY v.id
        LIMIT 1`
     )
     .get(productId) as LensStockInProduct | undefined
   if (!product) throw new Error('Không tìm thấy sản phẩm tròng hoặc biến thể sản phẩm')
   return product
+}
+
+/** Giảm tồn một độ: ghi phiếu điều chỉnh ở Xuất kho và một dòng trong Lịch sử. */
+function recordLensDecrease(
+  db: Database.Database,
+  product: { id: number; name: string; variantId: number | null },
+  { key, oldQty, newQty }: ReturnType<typeof setLensStockQuantity>
+): void {
+  const degree = fmtDeg(key.sph, key.cyl, key.addPower, key.eye)
+  logStockOutAdjustment(db, {
+    variantId: product.variantId,
+    lineType: 'Tròng',
+    quantity: oldQty - newQty,
+    note: `Điều chỉnh tồn tròng: ${product.name} — ${degree} (${oldQty} → ${newQty})`,
+    sph: key.sph,
+    cyl: key.cyl || null,
+    addPower: key.addPower || null,
+    eye: key.eye || null
+  })
+  logActivity(db, {
+    entityType: 'inventory',
+    entityId: product.id,
+    entityName: product.name,
+    action: 'adjust',
+    field: 'quantity',
+    oldValue: oldQty,
+    newValue: newQty,
+    note: `Giảm tồn ${oldQty - newQty} - ${degree}`
+  })
 }
 
 function addLensStockInForSetIncrease(
@@ -65,8 +99,8 @@ function addLensStockInForSetIncrease(
   if (deltaQty <= 0) return { stockInId: null, total: 0 }
 
   const product = getLensStockInProduct(db, Number(args.productId))
-  const cost = Number(product.costPrice) || 0
-  const total = deltaQty * cost
+  const cost = finiteNumber(product.costPrice, 'Giá nhập tròng')
+  const total = finiteNumber(deltaQty * cost, 'Tổng tiền nhập tròng')
   const r = db
     .prepare('INSERT INTO stock_in (date, supplier_id, note, total) VALUES (?, NULL, ?, ?)')
     .run(localISODate(), `Đặt tồn tăng tròng theo độ: ${product.productName}`, total)
@@ -115,23 +149,24 @@ function addLensStockBatch(
   db: Database.Database,
   args: { productId: number; entries: LensStockBatchEntry[]; note?: string | null }
 ): { ok: boolean; stockInId: number | null; total: number } {
-  const productId = Number(args.productId)
-  const entries = (args.entries ?? [])
-    .map((entry) => ({ ...entry, delta: Math.round(Number(entry.delta) || 0) }))
+  const productId = referenceId(db, 'products', args.productId, 'sản phẩm tròng', false)!
+  if (!Array.isArray(args.entries) || args.entries.length > 5000) throw new Error('Danh sách số độ không hợp lệ')
+  const entries = args.entries
+    .map((entry) => ({ ...recordInput(entry, 'Dòng số độ'), ...entry, delta: integerValue(entry.delta, 'Số lượng thay đổi', -Number.MAX_SAFE_INTEGER) }))
     .filter((entry) => entry.delta !== 0)
   if (!entries.length) return { ok: true, stockInId: null, total: 0 }
 
   const product = getLensStockInProduct(db, productId)
 
   const positiveEntries = entries.filter((entry) => entry.delta > 0)
-  const cost = Number(product.costPrice) || 0
-  const total = positiveEntries.reduce((sum, entry) => sum + entry.delta * cost, 0)
+  const cost = finiteNumber(product.costPrice, 'Giá nhập tròng')
+  const total = finiteNumber(positiveEntries.reduce((sum, entry) => sum + entry.delta * cost, 0), 'Tổng tiền nhập tròng')
   let stockInId: number | null = null
   let code = ''
   if (positiveEntries.length) {
     const r = db
       .prepare('INSERT INTO stock_in (date, supplier_id, note, total) VALUES (?, NULL, ?, ?)')
-      .run(localISODate(), args.note ?? `Nhập tròng theo độ: ${product.productName}`, total)
+      .run(localISODate(), textValue(args.note, 'Ghi chú') ?? `Nhập tròng theo độ: ${product.productName}`, total)
     stockInId = Number(r.lastInsertRowid)
     code = 'PN' + String(stockInId).padStart(5, '0')
   }
@@ -145,13 +180,14 @@ function addLensStockBatch(
 
   let totalQty = 0
   for (const entry of entries) {
-    const result = adjustLensStockQuantity(db, {
+    const key = newLensStockKey(db, {
       productId,
       sph: entry.sph,
       cyl: entry.cyl,
       addPower: entry.addPower,
       eye: entry.eye
-    }, entry.delta)
+    })
+    const result = adjustLensStockQuantity(db, key, entry.delta)
     if (stockInId && entry.delta > 0) {
       totalQty += entry.delta
       insItem.run({
@@ -165,16 +201,8 @@ function addLensStockBatch(
         addPower: result.key.addPower || null,
         eye: result.key.eye || null
       })
-      logActivity(db, {
-        entityType: 'stock_in',
-        entityId: stockInId,
-        entityName: code,
-        action: 'create',
-        field: 'quantity',
-        oldValue: result.oldQty,
-        newValue: result.newQty,
-        note: `${product.productName}: nhập ${entry.delta} - ${fmtDeg(result.key.sph, result.key.cyl, result.key.addPower, result.key.eye)}`
-      })
+    } else if (entry.delta < 0) {
+      recordLensDecrease(db, { id: productId, name: product.productName, variantId: product.variantId }, result)
     }
   }
 
@@ -224,7 +252,7 @@ export function registerLens(): void {
       }
     }
     if (o.cyl != null && String(o.cyl).trim() !== '') {
-      const cyl = parseLensPower(o.cyl)
+      const cyl = parseLensPower(normalizeCylinderPower(o.cyl))
       if (cyl != null) {
         where.push('CAST(cyl AS REAL) = @cyl')
         params.cyl = cyl
@@ -248,31 +276,7 @@ export function registerLens(): void {
       delta: number
     }
     const db = rawDb()
-    const run = db.transaction(() => {
-      const deltaQty = Math.round(Number(delta) || 0)
-      const result = adjustLensStockQuantity(db, {
-        productId,
-        sph,
-        cyl,
-        addPower,
-        eye
-      }, deltaQty)
-      resyncTrongInventory(db, productId)
-      if (deltaQty > 0) {
-        const pname = (db.prepare('SELECT name FROM products WHERE id = ?').get(productId) as { name: string } | undefined)?.name ?? ''
-        logActivity(db, {
-          entityType: 'stock_in',
-          entityId: productId,
-          entityName: pname,
-          action: 'adjust',
-          field: 'quantity',
-          oldValue: result.oldQty,
-          newValue: result.newQty,
-          note: `Nhập tồn tròng theo độ: ${pname} - ${fmtDeg(result.key.sph, result.key.cyl, result.key.addPower, result.key.eye)}; +${deltaQty}`
-        })
-      }
-      return { ok: true }
-    })
+    const run = db.transaction(() => addLensStockBatch(db, { productId, entries: [{ sph, cyl, addPower, eye, delta }] }))
     return run()
   })
 
@@ -282,6 +286,29 @@ export function registerLens(): void {
     const db = rawDb()
     const run = db.transaction(() => addLensStockBatch(db, { productId, entries, note }))
     return run()
+  })
+
+  // One absolute edit can change both eyes; check the whole loaded snapshot before any write.
+  ipcMain.handle('lens:setStockBatch', (_e, args) => {
+    const input = recordInput(args, 'Đặt tồn tròng')
+    const db = rawDb()
+    return db.transaction(() => {
+      const productId = referenceId(db, 'products', input.productId, 'sản phẩm tròng', false)!
+      if (!Array.isArray(input.entries) || !input.entries.length || input.entries.length > 5000) throw new Error('Danh sách đặt tồn không hợp lệ')
+      const seen = new Set<string>()
+      const entries = input.entries.map(value => {
+        const entry = recordInput(value, 'Dòng đặt tồn')
+        const key = newLensStockKey(db, { productId, sph: entry.sph, cyl: entry.cyl, addPower: entry.addPower, eye: entry.eye })
+        const normalizedKey = JSON.stringify([key.sph, key.cyl, key.addPower, key.eye])
+        if (seen.has(normalizedKey)) throw new Error('Một số độ bị lặp trong lần đặt tồn')
+        seen.add(normalizedKey)
+        const expected = integerValue(entry.expectedQty, 'Tồn đã tải')
+        const quantity = integerValue(entry.qty, 'Tồn mới')
+        if (getLensStockQuantity(db, key) !== expected) throw new Error('Tồn kho vừa thay đổi trên máy khác. Hãy tải lại trước khi đặt tồn.')
+        return { ...key, delta: quantity - expected }
+      })
+      return addLensStockBatch(db, { productId, entries, note: textValue(input.note, 'Ghi chú') ?? 'Đặt tồn tròng theo độ' })
+    })()
   })
 
   // Đặt tồn tuyệt đối cho 1 độ. Nếu tăng thì ghi phiếu nhập phần chênh lệch, nếu giảm thì ghi xuất kho điều chỉnh.
@@ -296,13 +323,14 @@ export function registerLens(): void {
     }
     const db = rawDb()
     const run = db.transaction(() => {
-      const result = setLensStockQuantity(db, {
+      const keyInput = newLensStockKey(db, {
         productId,
         sph,
         cyl,
         addPower,
         eye
-      }, Number(qty) || 0)
+      })
+      const result = setLensStockQuantity(db, keyInput, qty)
       const { key, oldQty: oldQ, newQty: nq } = result
       resyncTrongInventory(db, productId)
       if (nq > oldQ) {
@@ -316,17 +344,8 @@ export function registerLens(): void {
         const v = db.prepare('SELECT id FROM variants WHERE product_id = ? ORDER BY id LIMIT 1').get(productId) as
           | { id: number }
           | undefined
-        const pname = (db.prepare('SELECT name FROM products WHERE id = ?').get(productId) as { name: string } | undefined)?.name ?? ''
-        logStockOutAdjustment(db, {
-          variantId: v ? v.id : null,
-          lineType: 'Tròng',
-          quantity: oldQ - nq,
-          note: `Điều chỉnh tồn tròng: ${pname} — ${fmtDeg(key.sph, key.cyl, key.addPower, key.eye)} (${oldQ} → ${nq})`,
-          sph: key.sph,
-          cyl: key.cyl || null,
-          addPower: key.addPower || null,
-          eye: key.eye || null
-        })
+        const name = (db.prepare('SELECT name FROM products WHERE id = ?').get(productId) as { name: string } | undefined)?.name ?? ''
+        recordLensDecrease(db, { id: productId, name, variantId: v ? v.id : null }, result)
       }
       return { ok: true }
     })
@@ -349,7 +368,7 @@ export function registerLens(): void {
     const products = db
       .prepare(
         `SELECT p.id, p.lens_type AS lensType FROM products p
-         JOIN categories c ON c.id = p.category_id WHERE c.group_name = 'Tròng'`
+         JOIN categories c ON c.id = p.category_id WHERE c.group_name = 'Tròng' AND p.status <> 'inactive'`
       )
       .all() as { id: number; lensType: string | null }[]
     const ids: number[] = []

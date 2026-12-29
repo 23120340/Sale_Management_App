@@ -1,7 +1,16 @@
-import { useEffect, useState } from 'react'
-import { Plus, Pencil, Trash2, Truck, Tag } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Plus, Truck, Tag } from 'lucide-react'
 import DataTable, { type Column } from '../components/DataTable'
 import Modal from '../components/Modal'
+import RowActions from '../components/RowActions'
+import { useToast } from '../components/Toast'
+import { useConfirm } from '../components/ConfirmDialog'
+
+function assertSaved(value: unknown): void {
+  if (!value || (typeof value === 'object' && ('error' in value || ('ok' in value && value.ok === false)))) {
+    throw new Error(value && typeof value === 'object' && 'error' in value ? String(value.error) : 'Không lưu được dữ liệu')
+  }
+}
 
 /* ------------------------------- Suppliers ------------------------------- */
 
@@ -9,8 +18,12 @@ type SupForm = { name: string; phone: string; address: string; note: string; isO
 const SUP_EMPTY: SupForm = { name: '', phone: '', address: '', note: '', isOfficial: false }
 
 function SuppliersTab(): JSX.Element {
+  const toast = useToast()
+  const ask = useConfirm()
+  const pending = useRef(false)
   const [rows, setRows] = useState<SupplierRow[]>([])
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
   const [open, setOpen] = useState(false)
   const [editId, setEditId] = useState<number | null>(null)
   const [form, setForm] = useState<SupForm>(SUP_EMPTY)
@@ -18,63 +31,63 @@ function SuppliersTab(): JSX.Element {
 
   async function load(): Promise<void> {
     setLoading(true)
-    setRows(await window.api.suppliers.list())
-    setLoading(false)
+    try { setRows(await window.api.suppliers.list()); setFailed(false) }
+    catch (error) { setFailed(true); toast.error('Chưa tải được nhà cung cấp', error instanceof Error ? error.message : '') }
+    finally { setLoading(false) }
   }
   useEffect(() => {
     load()
   }, [])
 
   async function save(): Promise<void> {
-    if (!form.name.trim()) return
+    if (pending.current || !form.name.trim()) return
+    pending.current = true
     setSaving(true)
     try {
-      if (editId) await window.api.suppliers.update(editId, form)
-      else await window.api.suppliers.create(form)
+      assertSaved(editId ? await window.api.suppliers.update(editId, form) : await window.api.suppliers.create(form))
       setOpen(false)
+      toast.success('Đã lưu nhà cung cấp')
       await load()
+    } catch (error) {
+      toast.error('Không lưu được nhà cung cấp', error instanceof Error ? error.message : '')
     } finally {
+      pending.current = false
       setSaving(false)
     }
   }
 
   async function remove(r: SupplierRow): Promise<void> {
-    if (!confirm(`Xóa nhà cung cấp "${r.name}"?`)) return
-    await window.api.suppliers.remove(r.id)
-    await load()
+    if (pending.current) return
+    if (!(await ask({ title: 'Xóa nhà cung cấp', text: `Xóa “${r.name}”?`, action: 'Xóa', danger: true }))) return
+    pending.current = true
+    setSaving(true)
+    try {
+      assertSaved(await window.api.suppliers.remove(r.id))
+      toast.success('Đã xóa nhà cung cấp')
+      await load()
+    } catch (error) { toast.error('Không xóa được nhà cung cấp', error instanceof Error ? error.message : '') }
+    finally { pending.current = false; setSaving(false) }
+  }
+
+  function openEdit(r: SupplierRow): void {
+    if (pending.current) return
+    setEditId(r.id)
+    setForm({ name: r.name, phone: r.phone ?? '', address: r.address ?? '', note: r.note ?? '', isOfficial: !!r.is_official })
+    setOpen(true)
   }
 
   const columns: Column<SupplierRow>[] = [
-    { key: 'name', header: 'Tên công ty', render: (r) => <span className="font-medium text-white">{r.name}</span> },
-    { key: 'phone', header: 'Điện thoại', render: (r) => r.phone || '—' },
-    { key: 'address', header: 'Địa chỉ', render: (r) => r.address || '—' },
+    { key: 'name', header: 'Tên công ty', render: (r) => <span className="font-semibold text-white">{r.name}</span> },
+    {
+      key: 'phone',
+      header: 'Liên hệ',
+      render: (r) => [r.phone, r.address].filter((x) => x && x.trim()).join(' · ') || <span className="text-slate-400">Chưa có</span>
+    },
     {
       key: 'actions',
       header: '',
       align: 'right',
-      render: (r) => (
-        <div className="flex justify-end gap-2">
-          <button
-            onClick={() => {
-              setEditId(r.id)
-              setForm({
-                name: r.name,
-                phone: r.phone ?? '',
-                address: r.address ?? '',
-                note: r.note ?? '',
-                isOfficial: !!r.is_official
-              })
-              setOpen(true)
-            }}
-            className="rounded-lg p-2 text-slate-300 hover:bg-white/10 hover:text-white"
-          >
-            <Pencil className="h-4 w-4" />
-          </button>
-          <button onClick={() => remove(r)} className="rounded-lg p-2 text-rose-300 hover:bg-rose-500/15">
-            <Trash2 className="h-4 w-4" />
-          </button>
-        </div>
-      )
+      render: (r) => <RowActions subject={`nhà cung cấp ${r.name}`} disabled={saving} onEdit={() => openEdit(r)} onRemove={() => remove(r)} />
     }
   ]
 
@@ -84,11 +97,12 @@ function SuppliersTab(): JSX.Element {
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between">
-        <p className="text-sm text-slate-400">
-          {rows.length} công ty · <span className="text-brand-200">{official.length} chính</span> · {others.length} khác
+        <p className="text-base text-slate-300">
+          {failed && !rows.length ? '' : <>{rows.length} công ty · <span className="text-brand-200">{official.length} chính</span> · {others.length} khác</>}
         </p>
         <button
           onClick={() => {
+            if (pending.current) return
             setEditId(null)
             setForm(SUP_EMPTY)
             setOpen(true)
@@ -101,27 +115,26 @@ function SuppliersTab(): JSX.Element {
 
       <div>
         <div className="mb-2 flex items-center gap-2">
-          <span className="rounded-full bg-brand-500/20 px-2.5 py-1 text-xs font-semibold text-brand-100">★ Công ty chính</span>
-          <span className="text-xs text-slate-500">Đối tác hợp tác chính thức</span>
+          <span className="rounded-full bg-brand-500/20 px-3 py-1 text-sm font-semibold text-brand-100">★ Công ty chính</span>
         </div>
-        <DataTable columns={columns} rows={official} loading={loading} rowKey={(r) => r.id} empty="Chưa có công ty chính" />
+        <DataTable columns={columns} rows={official} loading={loading} rowKey={(r) => r.id} empty="Chưa có công ty chính" onRetry={failed && !rows.length ? load : undefined} />
       </div>
 
       <div>
         <div className="mb-2 flex items-center gap-2">
-          <span className="rounded-full bg-white/10 px-2.5 py-1 text-xs font-semibold text-slate-200">Công ty khác</span>
-          <span className="text-xs text-slate-500">Hàng tồn / nhà cung cấp vãng lai</span>
+          <span className="rounded-full bg-white/10 px-3 py-1 text-sm font-semibold text-slate-200">Công ty khác</span>
         </div>
-        <DataTable columns={columns} rows={others} loading={loading} rowKey={(r) => r.id} empty="Chưa có công ty khác" />
+        <DataTable columns={columns} rows={others} loading={loading} rowKey={(r) => r.id} empty={failed && !rows.length ? '—' : 'Chưa có công ty khác'} />
       </div>
 
       <Modal
         open={open}
         title={editId ? 'Sửa nhà cung cấp' : 'Thêm nhà cung cấp'}
-        onClose={() => setOpen(false)}
+        busy={saving}
+        onClose={() => { if (!pending.current) setOpen(false) }}
         footer={
           <>
-            <button className="btn-ghost" onClick={() => setOpen(false)}>
+            <button disabled={saving} className="btn-ghost" onClick={() => setOpen(false)}>
               Hủy
             </button>
             <button className="btn-primary" onClick={save} disabled={saving || !form.name.trim()}>
@@ -130,7 +143,7 @@ function SuppliersTab(): JSX.Element {
           </>
         }
       >
-        <div className="space-y-4">
+        <fieldset disabled={saving} className="min-w-0 space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="label">Tên công ty *</label>
@@ -162,7 +175,7 @@ function SuppliersTab(): JSX.Element {
             <label className="label">Ghi chú</label>
             <textarea className="input min-h-[80px]" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
           </div>
-        </div>
+        </fieldset>
       </Modal>
     </div>
   )
@@ -174,9 +187,13 @@ type BrandForm = { name: string; supplierId: string }
 const BRAND_EMPTY: BrandForm = { name: '', supplierId: '' }
 
 function BrandsTab(): JSX.Element {
+  const toast = useToast()
+  const ask = useConfirm()
+  const pending = useRef(false)
   const [rows, setRows] = useState<BrandRow[]>([])
   const [suppliers, setSuppliers] = useState<SupplierRow[]>([])
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
   const [open, setOpen] = useState(false)
   const [editId, setEditId] = useState<number | null>(null)
   const [form, setForm] = useState<BrandForm>(BRAND_EMPTY)
@@ -184,68 +201,75 @@ function BrandsTab(): JSX.Element {
 
   async function load(): Promise<void> {
     setLoading(true)
-    const [b, s] = await Promise.all([window.api.brands.list(), window.api.suppliers.list()])
-    setRows(b)
-    setSuppliers(s)
-    setLoading(false)
+    try {
+      const [b, s] = await Promise.all([window.api.brands.list(), window.api.suppliers.list()])
+      setRows(b)
+      setSuppliers(s)
+      setFailed(false)
+    } catch (error) { setFailed(true); toast.error('Chưa tải được thương hiệu', error instanceof Error ? error.message : '') }
+    finally { setLoading(false) }
   }
   useEffect(() => {
     load()
   }, [])
 
   async function save(): Promise<void> {
-    if (!form.name.trim()) return
+    if (pending.current || !form.name.trim()) return
+    pending.current = true
     setSaving(true)
     try {
       const payload = { name: form.name, supplierId: form.supplierId ? Number(form.supplierId) : null }
-      if (editId) await window.api.brands.update(editId, payload)
-      else await window.api.brands.create(payload)
+      assertSaved(editId ? await window.api.brands.update(editId, payload) : await window.api.brands.create(payload))
       setOpen(false)
+      toast.success('Đã lưu thương hiệu')
       await load()
+    } catch (error) {
+      toast.error('Không lưu được thương hiệu', error instanceof Error ? error.message : '')
     } finally {
+      pending.current = false
       setSaving(false)
     }
   }
 
   async function remove(r: BrandRow): Promise<void> {
-    if (!confirm(`Xóa thương hiệu "${r.name}"?`)) return
-    await window.api.brands.remove(r.id)
-    await load()
+    if (pending.current) return
+    if (!(await ask({ title: 'Xóa thương hiệu', text: `Xóa “${r.name}”?`, action: 'Xóa', danger: true }))) return
+    pending.current = true
+    setSaving(true)
+    try {
+      assertSaved(await window.api.brands.remove(r.id))
+      toast.success('Đã xóa thương hiệu')
+      await load()
+    } catch (error) { toast.error('Không xóa được thương hiệu', error instanceof Error ? error.message : '') }
+    finally { pending.current = false; setSaving(false) }
+  }
+
+  function openEdit(r: BrandRow): void {
+    if (pending.current) return
+    setEditId(r.id)
+    setForm({ name: r.name, supplierId: r.supplierId ? String(r.supplierId) : '' })
+    setOpen(true)
   }
 
   const columns: Column<BrandRow>[] = [
-    { key: 'name', header: 'Thương hiệu', render: (r) => <span className="font-medium text-white">{r.name}</span> },
+    { key: 'name', header: 'Thương hiệu', render: (r) => <span className="font-semibold text-white">{r.name}</span> },
     { key: 'supplierName', header: 'Nhà cung cấp', render: (r) => r.supplierName || '—' },
     {
       key: 'actions',
       header: '',
       align: 'right',
-      render: (r) => (
-        <div className="flex justify-end gap-2">
-          <button
-            onClick={() => {
-              setEditId(r.id)
-              setForm({ name: r.name, supplierId: r.supplierId ? String(r.supplierId) : '' })
-              setOpen(true)
-            }}
-            className="rounded-lg p-2 text-slate-300 hover:bg-white/10 hover:text-white"
-          >
-            <Pencil className="h-4 w-4" />
-          </button>
-          <button onClick={() => remove(r)} className="rounded-lg p-2 text-rose-300 hover:bg-rose-500/15">
-            <Trash2 className="h-4 w-4" />
-          </button>
-        </div>
-      )
+      render: (r) => <RowActions subject={`thương hiệu ${r.name}`} disabled={saving} onEdit={() => openEdit(r)} onRemove={() => remove(r)} />
     }
   ]
+
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <p className="text-sm text-slate-400">{rows.length} thương hiệu</p>
+        <p className="text-base text-slate-300">{rows.length} thương hiệu</p>
         <button
           onClick={() => {
+            if (pending.current) return
             setEditId(null)
             setForm(BRAND_EMPTY)
             setOpen(true)
@@ -255,15 +279,16 @@ function BrandsTab(): JSX.Element {
           <Plus className="h-4 w-4" /> Thêm thương hiệu
         </button>
       </div>
-      <DataTable columns={columns} rows={rows} loading={loading} rowKey={(r) => r.id} empty="Chưa có thương hiệu nào" />
+      <DataTable columns={columns} rows={rows} loading={loading} rowKey={(r) => r.id} empty="Chưa có thương hiệu nào" onRetry={failed ? load : undefined} />
 
       <Modal
         open={open}
         title={editId ? 'Sửa thương hiệu' : 'Thêm thương hiệu'}
-        onClose={() => setOpen(false)}
+        busy={saving}
+        onClose={() => { if (!pending.current) setOpen(false) }}
         footer={
           <>
-            <button className="btn-ghost" onClick={() => setOpen(false)}>
+            <button disabled={saving} className="btn-ghost" onClick={() => setOpen(false)}>
               Hủy
             </button>
             <button className="btn-primary" onClick={save} disabled={saving || !form.name.trim()}>
@@ -272,7 +297,7 @@ function BrandsTab(): JSX.Element {
           </>
         }
       >
-        <div className="space-y-4">
+        <fieldset disabled={saving} className="min-w-0 space-y-4">
           <div>
             <label className="label">Tên thương hiệu *</label>
             <input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} autoFocus />
@@ -288,7 +313,7 @@ function BrandsTab(): JSX.Element {
               ))}
             </select>
           </div>
-        </div>
+        </fieldset>
       </Modal>
     </div>
   )
@@ -304,7 +329,7 @@ export default function Suppliers(): JSX.Element {
       <div className="inline-flex gap-1 rounded-xl glass p-1">
         <button
           onClick={() => setTab('suppliers')}
-          className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition ${
+          className={`flex min-h-[44px] items-center gap-2 rounded-lg px-4 text-base font-semibold transition ${
             tab === 'suppliers' ? 'bg-brand-500/25 text-white' : 'text-slate-300 hover:text-white'
           }`}
         >
@@ -312,7 +337,7 @@ export default function Suppliers(): JSX.Element {
         </button>
         <button
           onClick={() => setTab('brands')}
-          className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition ${
+          className={`flex min-h-[44px] items-center gap-2 rounded-lg px-4 text-base font-semibold transition ${
             tab === 'brands' ? 'bg-brand-500/25 text-white' : 'text-slate-300 hover:text-white'
           }`}
         >

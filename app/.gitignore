@@ -8,3 +8,5 @@ dist/
 *.db-wal
 *.db-shm
 .tmp/
+# Tải bằng npm run fetch:go2rtc (có kiểm tra SHA-256)
+vendor/go2rtc/go2rtc.exe

@@ -6,9 +6,15 @@ module.exports = {
   ],
   theme: {
     extend: {
+      // Cỡ chữ nhỏ nhất vẫn đọc được: xs ≈ 14px, sm ≈ 15–16px khi gốc 17px.
+      fontSize: {
+        xs: ['0.8125rem', { lineHeight: '1.25rem' }],
+        sm: ['0.9rem', { lineHeight: '1.4rem' }]
+      },
       fontFamily: {
         heading: ['"Vina Sans"', 'sans-serif'],
-        sans: ['Montserrat', 'system-ui', 'sans-serif']
+        sans: ['Montserrat', 'system-ui', 'sans-serif'],
+        mono: ['Montserrat', 'system-ui', 'sans-serif']
       },
       colors: {
         ink: {
@@ -20,6 +26,7 @@ module.exports = {
         brand: {
           50: '#eef6ff',
           100: '#d9ecff',
+          200: '#b0d9ff',
           300: '#7cc0ff',
           400: '#46a3ff',
           500: '#1f86ff',
@@ -27,6 +34,7 @@ module.exports = {
           700: '#0a52b4'
         },
         accent: {
+          300: '#99f6e4',
           400: '#5eead4',
           500: '#2dd4bf'
         }

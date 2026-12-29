@@ -1,0 +1,80 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><meta name="referrer" content="no-referrer"><meta name="apple-mobile-web-app-capable" content="yes"><title>Camera quầy</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;height:100dvh;background:#000;color:#fff;font:20px -apple-system,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+#stage{position:fixed;inset:calc(env(safe-area-inset-top) + 64px) 0 calc(env(safe-area-inset-bottom) + 190px);display:grid;place-items:center;overflow:hidden;touch-action:none}
+#frame{position:relative;overflow:hidden;background:#090909;max-width:100%;max-height:100%}
+#preview{display:block;width:100%;height:100%;object-fit:contain;background:#000;transform:scale(var(--digital-zoom,1))}
+#flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .25s}
+#flash.on{opacity:.8;transition:none}
+.top{position:fixed;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;display:flex;justify-content:space-between;align-items:center;background:linear-gradient(#000a,#0000)}
+#status{font-size:18px;font-weight:600;padding:8px 14px;border-radius:999px;background:#0008}
+#status.ok{color:#6ee7b7}#status.bad{color:#fca5a5}
+.pill{font:inherit;font-size:20px;font-weight:700;color:#fff;background:#0009;border:2px solid #fff6;border-radius:999px;padding:10px 18px;min-height:52px}
+.pill.on{background:#facc15;color:#111;border-color:#facc15}
+.bottom{position:fixed;left:0;right:0;bottom:0;padding:10px 14px calc(env(safe-area-inset-bottom) + 16px);background:linear-gradient(#0000,#000c 40%)}
+#zoom{display:flex;justify-content:center;gap:12px;margin-bottom:16px}
+#zoom button{font:inherit;font-size:18px;font-weight:700;width:58px;height:58px;border-radius:50%;border:2px solid #fff6;background:#0009;color:#fff}
+#zoom button.on{background:#fff;color:#000}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:10px}
+#shutter{width:92px;height:92px;border-radius:50%;border:6px solid #fff;background:#fff;box-shadow:inset 0 0 0 4px #000;padding:0}
+#captureLabel{font-size:16px;font-weight:700;text-align:center;margin-top:8px;max-width:130px}
+#shutter:active{transform:scale(.94)}
+#shutter:disabled{opacity:.4}
+#side{font-size:18px;font-weight:700;text-align:right}
+#thumbBox{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-height:64px}
+#thumb{width:56px;height:56px;object-fit:cover;border-radius:10px;border:2px solid #fff}
+#retake{font:inherit;font-size:14px;color:#fff;background:#0009;border:1px solid #fff6;border-radius:12px;padding:8px}
+.top>div{display:flex;gap:6px}.top #status{max-width:60%;font-size:16px}.top .pill{font-size:16px;padding:8px 12px;min-height:44px}
+#toast{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);max-width:90vw;text-align:center;font-size:30px;font-weight:800;background:#047857;padding:18px 28px;border-radius:20px;opacity:0;transition:opacity .3s;pointer-events:none}
+#toast.show{opacity:1}#toast.bad{background:#b91c1c}
+#start{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);font:inherit;font-size:34px;font-weight:800;color:#fff;background:#0d9488;border:none;border-radius:24px;padding:28px 56px}
+#start:disabled{opacity:.5}
+#device{position:fixed;left:14px;right:14px;top:calc(env(safe-area-inset-top) + 74px);font:inherit;font-size:18px;padding:12px;border-radius:12px;background:#000c;color:#fff;border:1px solid #fff6}
+#review{position:fixed;inset:0;background:#000;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 12px);gap:10px;overflow:auto}
+#review h1{font-size:20px;margin:0;text-align:center}
+#reviewHint{font-size:16px;color:#cbd5e1;margin:0;text-align:center}
+#photoViewer{position:fixed;inset:0;z-index:5;background:#000;overflow:auto;touch-action:pan-x pan-y pinch-zoom}
+#photoViewer img{display:block;width:100%;height:100%;object-fit:contain}
+#photoViewer img.zoomed{width:200%;height:200%;max-width:none;object-fit:contain}
+#viewerClose{position:fixed;top:calc(env(safe-area-inset-top) + 10px);right:10px;z-index:6}
+#shots{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px}
+#shots figure{flex:1;min-height:0;margin:0;display:flex;flex-direction:column;align-items:center}
+#shots img{flex:1;min-height:0;max-width:100%;object-fit:contain;border-radius:12px;background:#111}
+#shots figcaption{font-size:20px;font-weight:700;padding-top:4px}
+.actions{display:grid;grid-template-columns:1fr 1.4fr;gap:12px}
+.actions button{font:inherit;font-size:26px;font-weight:800;min-height:72px;border-radius:18px;border:none;color:#fff}
+#again{background:#374151}#send{background:#059669}#send:disabled{opacity:.5}
+#result{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 72px);background:#000e;border:2px solid #fff4;border-radius:16px;padding:12px 16px;font-size:20px;line-height:1.5;max-height:45dvh;overflow:auto}
+#resultClose{display:block;margin-left:auto;margin-bottom:6px;font-size:16px;min-height:44px}
+#resultBody{overflow-wrap:anywhere}
+#result b{color:#fde68a}
+button{cursor:pointer;touch-action:manipulation}button:disabled{cursor:default}
+@media(orientation:landscape) and (max-height:600px){#stage{inset:0 180px 0 0}.bottom{left:auto;width:180px;top:65px;display:flex;flex-direction:column;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}.row{display:flex;flex-direction:column-reverse}#zoom{gap:6px;margin-bottom:8px}#zoom button{width:44px;height:44px;font-size:16px}#thumb{width:45px;height:55px}#side{font-size:18px}#device{right:190px}#shots{flex-direction:row}#result{right:190px;max-height:65dvh}}
+[hidden]{display:none!important}
+</style><link rel="stylesheet" href="/phone.css"></head>
+<body>
+<div id="stage"><div id="frame"><video id="preview" muted playsinline autoplay aria-label="Khung xem tem trực tiếp"></video></div></div>
+<div id="flash"></div>
+<div class="top"><span id="status" role="status" aria-live="polite">Đang kết nối…</span><div><button id="torch" class="pill" hidden>Đèn</button><button id="stop" class="pill" hidden>Dừng</button></div></div>
+<select id="device" aria-label="Chọn camera" hidden></select>
+<div class="bottom" id="controls" hidden>
+  <div id="zoom"></div>
+  <div class="row" id="captureRow">
+    <div id="thumbBox"><img id="thumb" alt="Mặt trước" hidden><button id="shutter" aria-label="Quét lại từ mặt trước" disabled>Quét lại</button><button id="retake" hidden>Chụp lại</button></div>
+    <div><button id="manualCapture" aria-label="Chụp thủ công" disabled></button><div id="captureLabel">Chụp thủ công</div></div>
+    <div id="side"></div>
+  </div>
+  <p id="scanHint" role="status" aria-live="polite">Đưa mặt có công ty và giá vào khung.</p>
+  <button id="scanNext" class="pill" hidden>Tem tiếp theo</button>
+</div>
+<div id="result" hidden><button id="resultClose" class="pill" aria-label="Đóng thông tin tem">Đóng</button><div id="resultBody" aria-live="polite"></div></div>
+<div id="review" hidden>
+  <h1>Xem lại tem trước khi gửi</h1><p id="reviewHint">Chạm ảnh để xem lớn và kiểm tra chữ.</p>
+  <div id="shots"></div>
+  <div class="actions"><button id="again">Chụp lại</button><button id="send">Gửi</button></div>
+</div>
+<div id="photoViewer" hidden><button id="viewerClose" class="pill">Đóng ảnh</button><img id="viewerImage" alt="Ảnh tem phóng lớn"></div>
+<button id="start" disabled>Bắt đầu</button>
+<div id="toast"></div>
+<script src="/frame-quality.js"></script><script src="/camera.js"></script></body></html>

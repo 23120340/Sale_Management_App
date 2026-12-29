@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
 import { rawDb } from '../db'
 import { normalizeLensStockKey, parseLensPower } from '../lib/lens'
+import { dataQualityChecks } from '../lib/dataQualityAudit'
 
 type AuditSeverity = 'error' | 'warning' | 'info'
 
@@ -14,20 +15,24 @@ interface AuditIssue {
 }
 
 const SAMPLE_LIMIT = 80
+/** Khi xuất Excel phải đủ dòng; mức trần chỉ để một tệp dữ liệu hỏng không làm treo máy. */
+const EXPORT_LIMIT = 20000
 
 function sampleRows<T extends Record<string, unknown>>(rows: T[]): T[] {
   return rows.slice(0, SAMPLE_LIMIT)
 }
 
-function issue(
+function makeIssue(
   items: Record<string, unknown>[],
   id: string,
   severity: AuditSeverity,
   title: string,
-  detail: string
+  detail: string,
+  offset = 0,
+  limit = SAMPLE_LIMIT
 ): AuditIssue | null {
   if (!items.length) return null
-  return { id, severity, title, detail, count: items.length, rows: sampleRows(items) }
+  return { id, severity, title, detail, count: items.length, rows: items.slice(offset,offset+limit) }
 }
 
 function addIssue(issues: AuditIssue[], item: AuditIssue | null): void {
@@ -41,7 +46,10 @@ function fmtCode(prefix: string, id: unknown, width: number): string {
 }
 
 export function registerDataAudit(): void {
-  ipcMain.handle('dataAudit:run', () => {
+  ipcMain.handle('dataAudit:run', (_event,options) => {
+    const opts=options??{}
+    if(typeof opts!=='object' || Array.isArray(opts) || (opts.all!=null && typeof opts.all!=='boolean') || (opts.issueId!=null && (typeof opts.issueId!=='string'||opts.issueId.length>100)) || (opts.offset!=null && (!Number.isSafeInteger(opts.offset)||opts.offset<0||opts.offset>1000000)))throw Error('Trang đối chiếu không hợp lệ')
+    const issue=(items:Record<string,unknown>[],id:string,severity:AuditSeverity,title:string,detail:string):AuditIssue|null=>opts.all ? makeIssue(items,id,severity,title,detail,0,EXPORT_LIMIT) : makeIssue(items,id,severity,title,detail,opts.issueId===id?opts.offset??0:0)
     const db = rawDb()
     const issues: AuditIssue[] = []
     const totals = {
@@ -62,7 +70,7 @@ export function registerDataAudit(): void {
            GROUP BY v.product_id
          ),
          lens AS (
-           SELECT product_id AS productId, COALESCE(SUM(quantity),0) AS lensQty
+           SELECT product_id AS productId, COALESCE(SUM(MAX(quantity,0)),0) AS lensQty
            FROM lens_stock
            GROUP BY product_id
          )
@@ -76,6 +84,7 @@ export function registerDataAudit(): void {
          LEFT JOIN lens ON lens.productId = p.id
          WHERE c.group_name = 'Tròng'
            AND p.status <> 'inactive'
+           AND EXISTS (SELECT 1 FROM lens_stock ls WHERE ls.product_id = p.id)
            AND COALESCE(inv.inventoryQty,0) <> COALESCE(lens.lensQty,0)
          ORDER BY ABS(diff) DESC, p.id DESC`
       )
@@ -96,7 +105,10 @@ export function registerDataAudit(): void {
         `SELECT ls.id, ls.product_id AS productId, p.name AS productName,
                 ls.sph, ls.cyl, ls.add_power AS addPower, ls.eye, ls.quantity
          FROM lens_stock ls
-         LEFT JOIN products p ON p.id = ls.product_id
+         JOIN products p ON p.id = ls.product_id
+         JOIN categories c ON c.id = p.category_id
+         WHERE c.group_name = 'Tròng'
+           AND p.status <> 'inactive'
          ORDER BY ls.product_id, ls.sph, ls.cyl, ls.add_power, ls.eye`
       )
       .all() as {
@@ -186,17 +198,19 @@ export function registerDataAudit(): void {
         .prepare(
           `SELECT 'inventory' AS source, v.id AS variantId, p.id AS productId, p.name AS productName, i.quantity
            FROM inventory i
-           LEFT JOIN variants v ON v.id = i.variant_id
-           LEFT JOIN products p ON p.id = v.product_id
-           WHERE i.quantity < 0`
+           JOIN variants v ON v.id = i.variant_id
+           JOIN products p ON p.id = v.product_id
+           WHERE i.quantity < 0
+             AND p.status <> 'inactive'`
         )
         .all() as Record<string, unknown>[]),
       ...(db
         .prepare(
           `SELECT 'lens_stock' AS source, ls.id AS lensStockId, p.id AS productId, p.name AS productName, ls.sph, ls.cyl, ls.add_power AS addPower, ls.eye, ls.quantity
            FROM lens_stock ls
-           LEFT JOIN products p ON p.id = ls.product_id
-           WHERE ls.quantity < 0`
+           JOIN products p ON p.id = ls.product_id
+           WHERE ls.quantity < 0
+             AND p.status <> 'inactive'`
         )
         .all() as Record<string, unknown>[])
     ]
@@ -312,6 +326,8 @@ export function registerDataAudit(): void {
          JOIN products p ON p.id = v.product_id
          JOIN categories c ON c.id = p.category_id
          WHERE c.group_name = 'Tròng'
+           AND p.status <> 'inactive'
+           AND EXISTS (SELECT 1 FROM lens_stock ls WHERE ls.product_id = p.id)
            AND COALESCE(sii.sph,'') = ''
          ORDER BY si.id DESC, sii.id DESC`
       )
@@ -362,6 +378,9 @@ export function registerDataAudit(): void {
          LEFT JOIN variants v ON v.id = ii.variant_id
          LEFT JOIN products p ON p.id = v.product_id
          WHERE ii.line_type = 'Tròng'
+           AND COALESCE(inv.source,'pos') = 'pos'
+           AND p.status <> 'inactive'
+           AND EXISTS (SELECT 1 FROM lens_stock ls WHERE ls.product_id = p.id)
            AND COALESCE(ii.sph,'') = ''
          ORDER BY inv.id DESC, ii.id DESC`
       )
@@ -376,6 +395,10 @@ export function registerDataAudit(): void {
         'Một số dòng bán tròng không lưu số độ, có thể khó đối soát tồn theo độ sau này.'
       )
     )
+
+    for (const check of dataQualityChecks(db)) {
+      addIssue(issues, issue(check.items, check.id, check.severity, check.title, check.detail))
+    }
 
     return {
       generatedAt: new Date().toISOString(),

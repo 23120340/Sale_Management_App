@@ -1,41 +1,15 @@
 import { ipcMain } from 'electron'
-import { FORWARDED_CHANNELS } from './channels'
+import { CLIENT_LOCAL_ONLY_CHANNELS, FORWARDED_CHANNELS } from './channels'
+import { isPairingKey, rpcEndpoint } from './security'
+import { remoteCall } from './transport'
 
-interface RpcResponse {
-  result?: unknown
-  error?: string
-}
-
-export function registerForwarding(serverHost: string, port: number): void {
-  const endpoint = `http://${serverHost}:${port}/rpc`
-
-  const call = async (channel: string, args: unknown[]): Promise<unknown> => {
-    console.log('[Network][Client] Preparing to call:', channel, endpoint) // THÊM
-    const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 8000)
-    try {
-        const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ channel, args }),
-        signal: controller.signal
-        })
-        console.log('[Network][Client] Response received:', channel, res.status) 
-        const data = (await res.json()) as RpcResponse
-        if (data.error) throw new Error(data.error)
-        return data.result
-    } catch (err) {
-        console.error('[Network][Client] LỖI khi gọi:', channel, err) 
-        if (err instanceof Error && err.name === 'AbortError') {
-        throw new Error('Không kết nối được tới Máy chủ (hết thời gian chờ)')
-        }
-        throw err
-    } finally {
-        clearTimeout(timeout)
-    }
-  }
-
+export function registerForwarding(serverHost: string, port: number, pairingKey: string): void {
+  rpcEndpoint(serverHost, port)
+  if (!isPairingKey(pairingKey)) throw new Error('Thiếu mã ghép nối Máy chủ')
   for (const channel of FORWARDED_CHANNELS) {
-    ipcMain.handle(channel, (_e, ...args) => call(channel, args))
+    ipcMain.handle(channel, (_e, ...args) => remoteCall(serverHost, port, pairingKey, channel, args))
+  }
+  for (const channel of CLIENT_LOCAL_ONLY_CHANNELS) {
+    ipcMain.handle(channel, () => { throw new Error('Chức năng này chỉ thực hiện trực tiếp trên Máy chủ') })
   }
 }

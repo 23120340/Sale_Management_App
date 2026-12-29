@@ -120,6 +120,7 @@ export const invoiceItems = sqliteTable('invoice_items', {
   invoiceId: integer('invoice_id').notNull(),
   variantId: integer('variant_id'),
   lineType: text('line_type'),
+  stockSource: text('stock_source'),
   quantity: integer('quantity').notNull().default(1),
   unitPrice: real('unit_price').notNull().default(0),
   amount: real('amount').notNull().default(0),

@@ -1,9 +1,11 @@
-import { useMemo, useState, type KeyboardEvent } from 'react'
+import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { PackagePlus, Search } from 'lucide-react'
 import Modal from './Modal'
 import VariantPicker from './VariantPicker'
 import { formatNumber } from '../lib/format'
-import { commitLensPowerInput } from '../lib/lensPowerInput'
+import { commitLensPowerInput, type LensPowerSignMode } from '../lib/lensPowerInput'
+import { useToast } from './Toast'
+import { powerText } from '../../../shared/lensPower'
 
 interface LensDeg {
   sph: string
@@ -26,13 +28,6 @@ export interface BulkLineSpec {
   sellR?: boolean
 }
 
-function fmtPow(s: string): string {
-  const n = parseFloat(s)
-  if (isNaN(n)) return s
-  if (n === 0) return '0'
-  return (n > 0 ? '+' : '-') + Math.abs(n).toFixed(2)
-}
-
 /** Cho phép gõ "-2", "-2.5", "1.75"... khớp cả khi số độ hiển thị có dấu +/- khác kiểu gõ. */
 function matchesSearch(raw: string, kw: string): boolean {
   if (!kw) return true
@@ -41,7 +36,7 @@ function matchesSearch(raw: string, kw: string): boolean {
     const target = parseFloat(raw)
     if (!isNaN(target) && Math.abs(target - n) < 0.001) return true
   }
-  return fmtPow(raw).toLowerCase().includes(kw.toLowerCase()) || raw.toLowerCase().includes(kw.toLowerCase())
+  return powerText(raw).toLowerCase().includes(kw.toLowerCase()) || raw.toLowerCase().includes(kw.toLowerCase())
 }
 
 interface Props {
@@ -50,6 +45,9 @@ interface Props {
 }
 
 export default function BulkTrongModal({ onClose, onConfirm }: Props): JSX.Element {
+  const toast = useToast()
+  const pending = useRef(false)
+  const [confirming, setConfirming] = useState(false)
   const [product, setProduct] = useState<VariantPick | null>(null)
   const [lens, setLens] = useState<LensDeg[]>([])
   const [isMulti, setIsMulti] = useState(false)
@@ -64,19 +62,21 @@ export default function BulkTrongModal({ onClose, onConfirm }: Props): JSX.Eleme
   const [multiAddSearch, setMultiAddSearch] = useState('')
   const [hideEmpty, setHideEmpty] = useState(true)
 
-  function powerInputHandlers(value: string, setValue: (value: string) => void): {
+  function powerInputHandlers(value: string, setValue: (value: string) => void, signMode: LensPowerSignMode = 'preserve'): {
     onBlur: () => void
     onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void
   } {
     return {
-      onBlur: () => commitLensPowerInput(value, setValue),
+      onBlur: () => commitLensPowerInput(value, setValue, signMode),
       onKeyDown: (event) => {
-        if (event.key === 'Enter') commitLensPowerInput(value, setValue)
+        if (event.key === 'Enter') commitLensPowerInput(value, setValue, signMode)
       }
     }
   }
 
   async function pick(v: VariantPick): Promise<void> {
+    if (pending.current) return
+    pending.current = true
     setLoading(true)
     try {
       const data: LensDeg[] = await window.api.lens.byProduct(v.productId)
@@ -91,7 +91,10 @@ export default function BulkTrongModal({ onClose, onConfirm }: Props): JSX.Eleme
       setSingleCylSearch('')
       setMultiSphSearch('')
       setMultiAddSearch('')
+    } catch (error) {
+      toast.error('Không tải được số độ', error instanceof Error ? error.message : '')
     } finally {
+      pending.current = false
       setLoading(false)
     }
   }
@@ -165,41 +168,72 @@ export default function BulkTrongModal({ onClose, onConfirm }: Props): JSX.Eleme
   const target = Number(targetQty) || 0
   const remaining = target - totalEntered
 
-  function confirm(): void {
-    if (!product) return
+  /** Một dòng số độ: tên độ, số còn, ô số lượng. Gõ quá số còn thì báo ngay tại dòng. */
+  function degreeRow(key: string, label: string, stock: number, value: string, onValue: (text: string) => void): JSX.Element {
+    const over = Number(value) > stock
+    return (
+      <div key={key} className="flex items-center gap-3 rounded-lg bg-white/5 px-3 py-1.5">
+        <span className="min-w-0 flex-1 text-base text-slate-100">{label}</span>
+        <span className={`shrink-0 text-sm ${over ? 'font-semibold text-rose-300' : 'text-slate-300'}`}>{over ? `Chỉ còn ${formatNumber(stock)}` : `Còn ${formatNumber(stock)}`}</span>
+        <input
+          inputMode="numeric"
+          className="input w-24 text-center"
+          aria-label={`Số lượng ${label}`}
+          aria-invalid={over || undefined}
+          value={value}
+          onChange={(e) => { if (/^\d{0,6}$/.test(e.target.value)) onValue(e.target.value) }}
+        />
+      </div>
+    )
+  }
+
+  async function confirm(): Promise<void> {
+    if (pending.current || !product) return
+    pending.current = true
+    setConfirming(true)
+    try {
+    const quantities = isMulti ? [...Object.values(qtyLeft), ...Object.values(qtyRight)] : Object.values(qtySingle)
+    for (const value of quantities) {
+      if (value.trim() && (!Number.isSafeInteger(Number(value)) || Number(value) < 0)) throw new Error('Số lượng bán phải là số nguyên không âm')
+    }
     const specs: BulkLineSpec[] = []
     if (isMulti) {
       for (const c of leftCombosAll) {
         const q = Number(qtyLeft[`${c.sph}|${c.add}`]) || 0
+        if (q > c.quantity) throw new Error(`Mắt trái ${c.sph}/${c.add}: số lượng vượt tồn ${c.quantity}`)
         if (q > 0) specs.push({ isMulti: true, quantity: q, sphL: c.sph, addL: c.add, sellL: true, sellR: false })
       }
       for (const c of rightCombosAll) {
         const q = Number(qtyRight[`${c.sph}|${c.add}`]) || 0
+        if (q > c.quantity) throw new Error(`Mắt phải ${c.sph}/${c.add}: số lượng vượt tồn ${c.quantity}`)
         if (q > 0) specs.push({ isMulti: true, quantity: q, sphR: c.sph, addR: c.add, sellR: true, sellL: false })
       }
     } else {
       for (const c of singleCombos) {
         const q = Number(qtySingle[`${c.sph}|${c.cyl}`]) || 0
+        if (q > c.quantity) throw new Error(`Số độ ${c.sph}/${c.cyl}: số lượng vượt tồn ${c.quantity}`)
         if (q > 0) specs.push({ isMulti: false, quantity: q, sph: c.sph, cyl: c.cyl })
       }
     }
     if (!specs.length) return
-    onConfirm(product, lens, specs)
+    await onConfirm(product, lens, specs)
+    } catch (error) { toast.error('Chưa thêm được vào giỏ', error instanceof Error ? error.message : '') }
+    finally { pending.current = false; setConfirming(false) }
   }
 
   return (
     <Modal
       open
-      title="Bán số lượng lớn — nhiều số độ cùng lúc"
-      onClose={onClose}
+      title="Bán nhiều số độ"
+      onClose={() => { if (!pending.current) onClose() }}
       width="max-w-3xl"
       footer={
         product ? (
           <>
-            <button className="btn-ghost" onClick={() => setProduct(null)}>
+            <button disabled={loading || confirming} className="btn-ghost" onClick={() => setProduct(null)}>
               Chọn tròng khác
             </button>
-            <button className="btn-primary" onClick={confirm} disabled={totalEntered === 0}>
+            <button className="btn-primary" onClick={confirm} disabled={loading || confirming || totalEntered === 0}>
               <PackagePlus className="h-4 w-4" /> Thêm {totalEntered > 0 ? `${formatNumber(totalEntered)} vào giỏ` : 'vào giỏ'}
             </button>
           </>
@@ -208,33 +242,33 @@ export default function BulkTrongModal({ onClose, onConfirm }: Props): JSX.Eleme
     >
       {!product ? (
         <div className="space-y-2">
-          <p className="text-sm text-slate-400">Tìm và chọn loại tròng cần bán số lượng lớn.</p>
+          <p className="text-base text-slate-300">Chọn loại tròng cần bán.</p>
           <VariantPicker onPick={pick} kind="trong" placeholder="Tìm tròng theo tên..." />
-          {loading && <p className="text-sm text-slate-500">Đang tải số độ...</p>}
+          {loading && <p className="text-base text-slate-300">Đang tải số độ...</p>}
         </div>
       ) : (
         <div className="space-y-3">
           <div className="flex items-center justify-between rounded-lg bg-white/5 px-3 py-2">
             <div>
               <p className="font-medium text-white">{product.name}</p>
-              <p className="text-xs text-slate-400">{product.sku || '—'}</p>
+              {product.sku && <p className="text-sm text-slate-300">{product.sku}</p>}
             </div>
           </div>
 
           {/* Thanh mục tiêu + tìm kiếm */}
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-white/10 bg-white/5 p-2.5">
-            <div className="flex items-center gap-1.5">
-              <label className="text-xs text-slate-400 whitespace-nowrap">Tổng cần bán</label>
+          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-white/10 bg-white/5 p-3">
+            <div className="flex items-center gap-2">
+              <label htmlFor="bulk-target" className="whitespace-nowrap text-base text-slate-200">Tổng cần bán</label>
               <input
-                type="number"
-                min={0}
-                className="input h-8 w-24 py-0.5 text-center"
-                placeholder="VD: 50"
+                id="bulk-target"
+                inputMode="numeric"
+                className="input w-24 text-center"
+                placeholder="50"
                 value={targetQty}
-                onChange={(e) => setTargetQty(e.target.value)}
+                onChange={(e) => { if (/^\d{0,6}$/.test(e.target.value)) setTargetQty(e.target.value) }}
               />
             </div>
-            <div className="text-xs">
+            <div className="text-base text-slate-200">
               Đã nhập: <span className="font-semibold text-white">{formatNumber(totalEntered)}</span>
               {target > 0 && (
                 <span className={`ml-1.5 font-semibold ${remaining === 0 ? 'text-emerald-300' : remaining > 0 ? 'text-amber-300' : 'text-rose-300'}`}>
@@ -244,28 +278,28 @@ export default function BulkTrongModal({ onClose, onConfirm }: Props): JSX.Eleme
             </div>
             <div className="ml-auto grid min-w-[260px] flex-1 grid-cols-2 gap-2">
               <div className="relative">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
-                  className="input h-8 w-full py-0.5 pl-8 text-xs"
-                  placeholder={isMulti ? 'Độ trên (SPH)' : 'Cận/Viễn (SPH)'}
+                  className="input w-full pl-9"
+                  placeholder={isMulti ? 'Độ trên' : 'Cận / Viễn'}
                   value={isMulti ? multiSphSearch : singleSphSearch}
                   onChange={(e) => (isMulti ? setMultiSphSearch(e.target.value) : setSingleSphSearch(e.target.value))}
                   {...(isMulti ? powerInputHandlers(multiSphSearch, setMultiSphSearch) : powerInputHandlers(singleSphSearch, setSingleSphSearch))}
                 />
               </div>
               <div className="relative">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
-                  className="input h-8 w-full py-0.5 pl-8 text-xs"
-                  placeholder={isMulti ? 'Độ dưới (ADD)' : 'Loạn (CYL)'}
+                  className="input w-full pl-9"
+                  placeholder={isMulti ? 'Độ dưới' : 'Loạn'}
                   value={isMulti ? multiAddSearch : singleCylSearch}
                   onChange={(e) => (isMulti ? setMultiAddSearch(e.target.value) : setSingleCylSearch(e.target.value))}
-                  {...(isMulti ? powerInputHandlers(multiAddSearch, setMultiAddSearch) : powerInputHandlers(singleCylSearch, setSingleCylSearch))}
+                  {...(isMulti ? powerInputHandlers(multiAddSearch, setMultiAddSearch, 'positive') : powerInputHandlers(singleCylSearch, setSingleCylSearch, 'negative'))}
                 />
               </div>
             </div>
-            <label className="flex items-center gap-1.5 whitespace-nowrap text-xs text-slate-400">
-              <input type="checkbox" className="h-3.5 w-3.5 accent-brand-500" checked={hideEmpty} onChange={(e) => setHideEmpty(e.target.checked)} />
+            <label className="flex min-h-[44px] cursor-pointer items-center gap-2 whitespace-nowrap text-base text-slate-200">
+              <input type="checkbox" className="h-6 w-6 accent-brand-500" checked={hideEmpty} onChange={(e) => setHideEmpty(e.target.checked)} />
               Ẩn độ hết hàng
             </label>
           </div>
@@ -273,82 +307,35 @@ export default function BulkTrongModal({ onClose, onConfirm }: Props): JSX.Eleme
           {isMulti ? (
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <p className="mb-2 text-sm font-medium text-sky-300">Mắt trái ({leftCombos.length})</p>
+                <p className="mb-2 text-base font-semibold text-sky-300">Mắt trái ({leftCombos.length})</p>
                 <div className="max-h-80 space-y-1.5 overflow-y-auto pr-1">
                   {leftCombos.map((c) => {
                     const key = `${c.sph}|${c.add}`
-                    const q = Number(qtyLeft[key]) || 0
-                    return (
-                      <div key={key} className="flex items-center gap-2 rounded-lg bg-white/5 px-2 py-1.5">
-                        <span className="flex-1 text-xs text-slate-300">
-                          {fmtPow(c.sph)} / {fmtPow(c.add)}
-                        </span>
-                        <span className={`text-xs ${q > c.quantity ? 'text-rose-300' : 'text-slate-500'}`}>Còn {c.quantity}</span>
-                        <input
-                          type="number"
-                          min={0}
-                          className="input h-8 w-20 py-0.5 text-center"
-                          value={qtyLeft[key] ?? ''}
-                          onChange={(e) => setQtyLeft((s) => ({ ...s, [key]: e.target.value }))}
-                        />
-                      </div>
-                    )
+                    return degreeRow(key, `${powerText(c.sph)} / ${powerText(c.add)}`, c.quantity, qtyLeft[key] ?? '', (text) => setQtyLeft((s) => ({ ...s, [key]: text })))
                   })}
-                  {leftCombos.length === 0 && <p className="text-xs text-slate-500">Không tìm thấy độ phù hợp</p>}
+                  {leftCombos.length === 0 && <p className="text-base text-slate-300">Không có độ phù hợp</p>}
                 </div>
               </div>
               <div>
-                <p className="mb-2 text-sm font-medium text-emerald-300">Mắt phải ({rightCombos.length})</p>
+                <p className="mb-2 text-base font-semibold text-emerald-300">Mắt phải ({rightCombos.length})</p>
                 <div className="max-h-80 space-y-1.5 overflow-y-auto pr-1">
                   {rightCombos.map((c) => {
                     const key = `${c.sph}|${c.add}`
-                    const q = Number(qtyRight[key]) || 0
-                    return (
-                      <div key={key} className="flex items-center gap-2 rounded-lg bg-white/5 px-2 py-1.5">
-                        <span className="flex-1 text-xs text-slate-300">
-                          {fmtPow(c.sph)} / {fmtPow(c.add)}
-                        </span>
-                        <span className={`text-xs ${q > c.quantity ? 'text-rose-300' : 'text-slate-500'}`}>Còn {c.quantity}</span>
-                        <input
-                          type="number"
-                          min={0}
-                          className="input h-8 w-20 py-0.5 text-center"
-                          value={qtyRight[key] ?? ''}
-                          onChange={(e) => setQtyRight((s) => ({ ...s, [key]: e.target.value }))}
-                        />
-                      </div>
-                    )
+                    return degreeRow(key, `${powerText(c.sph)} / ${powerText(c.add)}`, c.quantity, qtyRight[key] ?? '', (text) => setQtyRight((s) => ({ ...s, [key]: text })))
                   })}
-                  {rightCombos.length === 0 && <p className="text-xs text-slate-500">Không tìm thấy độ phù hợp</p>}
+                  {rightCombos.length === 0 && <p className="text-base text-slate-300">Không có độ phù hợp</p>}
                 </div>
               </div>
-              <p className="col-span-2 text-[11px] text-slate-500">
-                Đa tròng: mỗi mắt tính riêng, đơn giá là giá theo cặp (1 cặp = 2 miếng) nên mỗi miếng tính nửa giá.
-              </p>
+              <p className="text-sm text-slate-300 sm:col-span-2">Giá tính theo cặp, một mắt tính nửa giá.</p>
             </div>
           ) : (
             <div className="max-h-96 space-y-1.5 overflow-y-auto pr-1">
               {singleCombosFiltered.map((c) => {
                 const key = `${c.sph}|${c.cyl}`
-                const q = Number(qtySingle[key]) || 0
-                return (
-                  <div key={key} className="flex items-center gap-2 rounded-lg bg-white/5 px-2 py-1.5">
-                    <span className="flex-1 text-sm text-slate-200">
-                      {parseFloat(c.sph) > 0 ? 'Viễn' : 'Cận'} {fmtPow(c.sph)}
-                      {parseFloat(c.cyl) !== 0 ? ` · Loạn ${fmtPow(c.cyl)}` : ''}
-                    </span>
-                    <span className={`text-xs ${q > c.quantity ? 'text-rose-300' : 'text-slate-500'}`}>Còn {c.quantity}</span>
-                    <input
-                      type="number"
-                      min={0}
-                      className="input h-9 w-24 text-center"
-                      value={qtySingle[key] ?? ''}
-                      onChange={(e) => setQtySingle((s) => ({ ...s, [key]: e.target.value }))}
-                    />
-                  </div>
-                )
+                const label = `${parseFloat(c.sph) > 0 ? 'Viễn' : 'Cận'} ${powerText(c.sph)}${parseFloat(c.cyl) !== 0 ? ` · Loạn ${powerText(c.cyl)}` : ''}`
+                return degreeRow(key, label, c.quantity, qtySingle[key] ?? '', (text) => setQtySingle((s) => ({ ...s, [key]: text })))
               })}
-              {singleCombosFiltered.length === 0 && <p className="py-6 text-center text-sm text-slate-500">Không tìm thấy độ phù hợp</p>}
+              {singleCombosFiltered.length === 0 && <p className="py-6 text-center text-slate-300">Không có độ phù hợp</p>}
             </div>
           )}
         </div>

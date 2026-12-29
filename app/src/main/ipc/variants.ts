@@ -1,13 +1,15 @@
 import { ipcMain } from 'electron'
 import { rawDb } from '../db'
-import { parseLensPower } from '../lib/lens'
+import { normalizeCylinderPower, parseLensPower } from '../lib/lens'
+import { enableTextSearch } from '../lib/searchSql'
 
 export function registerVariants(): void {
   // Danh sách biến thể để chọn nhanh; lọc theo công ty (supplierId) và/hoặc từ khóa.
   ipcMain.handle('variants:pickList', (_e, opts) => {
-    const o = (opts ?? {}) as { keyword?: string; supplierId?: number | null; group?: string | null; kind?: string | null }
-    const where: string[] = []
+    const o = (opts ?? {}) as { variantId?:number;keyword?: string; supplierId?: number | null; group?: string | null; kind?: string | null }
+    const where: string[] = ["p.status <> 'inactive'"]
     const params: unknown[] = []
+    if(o.variantId!=null){if(!Number.isSafeInteger(o.variantId)||o.variantId<1)throw Error('Mã biến thể không hợp lệ');where.push('v.id=?');params.push(o.variantId)}
     if (o.supplierId) {
       where.push('p.supplier_id = ?')
       params.push(o.supplierId)
@@ -29,16 +31,19 @@ export function registerVariants(): void {
       }
     }
     if (oo.cylHas) {
-      const cyl = parseLensPower(oo.cylHas)
+      const cyl = parseLensPower(normalizeCylinderPower(oo.cylHas))
       if (cyl != null) {
         where.push('EXISTS (SELECT 1 FROM lens_stock ls2 WHERE ls2.product_id = p.id AND CAST(ls2.cyl AS REAL) = ? AND ls2.quantity > 0)')
         params.push(cyl)
       }
     }
     if (o.keyword && String(o.keyword).trim()) {
-      const kw = `%${String(o.keyword).trim()}%`
-      where.push('(p.name LIKE ? OR p.sku LIKE ? OR v.sku LIKE ? OR b.name LIKE ?)')
-      params.push(kw, kw, kw, kw)
+      const db = enableTextSearch(rawDb())
+      const hasAliases = db.prepare("SELECT 1 FROM sqlite_master WHERE name='product_aliases'").get()
+      const columns = ['p.name', 'p.sku', 'v.sku', 'b.name', 'v.color', 's.name',
+        ...(hasAliases ? ['(SELECT GROUP_CONCAT(a.sku, char(10)) FROM product_aliases a WHERE a.variant_id=v.id)'] : [])]
+      where.push(`has_words(${columns.map((column) => `IFNULL(${column},'')`).join(' || char(10) || ')}, ?)`)
+      params.push(String(o.keyword).trim())
     }
     const sql = `
       SELECT v.id AS variantId, p.id AS productId, p.name AS name,
@@ -70,6 +75,7 @@ export function registerVariants(): void {
          JOIN products p ON p.supplier_id = s.id
          LEFT JOIN variants v ON v.product_id = p.id
          LEFT JOIN inventory i ON i.variant_id = v.id
+         WHERE p.status <> 'inactive'
          GROUP BY s.id
          ORDER BY s.is_official DESC, stock DESC`
       )

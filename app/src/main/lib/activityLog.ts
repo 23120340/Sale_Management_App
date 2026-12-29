@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3'
 
 export interface LogEntry {
-  entityType: 'product' | 'inventory' | 'invoice' | 'stock_in'
+  entityType: 'product' | 'inventory' | 'invoice' | 'stock_in' | 'customer' | 'prescription' | 'import' | 'system' | 'stock_check'
   entityId: number | null
   entityName?: string | null
   action: 'create' | 'update' | 'delete' | 'adjust'
@@ -12,6 +12,7 @@ export interface LogEntry {
 }
 
 export function logActivity(db: Database.Database, entry: LogEntry): void {
+  const serialized = (value: unknown): string | null => value == null ? null : typeof value === 'object' ? JSON.stringify(value) : String(value)
   db.prepare(
     `INSERT INTO activity_log (entity_type, entity_id, entity_name, action, field, old_value, new_value, note)
      VALUES (@entityType, @entityId, @entityName, @action, @field, @oldValue, @newValue, @note)`
@@ -21,8 +22,8 @@ export function logActivity(db: Database.Database, entry: LogEntry): void {
     entityName: entry.entityName ?? null,
     action: entry.action,
     field: entry.field ?? null,
-    oldValue: entry.oldValue == null ? null : String(entry.oldValue),
-    newValue: entry.newValue == null ? null : String(entry.newValue),
+    oldValue: serialized(entry.oldValue),
+    newValue: serialized(entry.newValue),
     note: entry.note ?? null
   })
 }
@@ -35,13 +36,15 @@ export function logFieldChanges(
   entityName: string | null,
   before: Record<string, unknown>,
   after: Record<string, unknown>,
-  trackedFields: string[]
+  trackedFields: string[],
+  /** Đổi mã số thành tên dễ đọc trước khi ghi (thương hiệu, loại, công ty). */
+  readable: (field: string, value: unknown) => unknown = (_field, value) => value
 ): void {
   for (const field of trackedFields) {
     const oldVal = before[field]
     const newVal = after[field]
     if (oldVal === newVal) continue
     if ((oldVal == null || oldVal === '') && (newVal == null || newVal === '')) continue
-    logActivity(db, { entityType, entityId, entityName, action: 'update', field, oldValue: oldVal, newValue: newVal })
+    logActivity(db, { entityType, entityId, entityName, action: 'update', field, oldValue: readable(field, oldVal), newValue: readable(field, newVal) })
   }
 }

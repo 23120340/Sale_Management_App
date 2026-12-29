@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { NavLink } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { NavLink, useLocation } from 'react-router-dom'
 import { NAV_ITEMS } from '../lib/nav'
 import defaultLogoUrl from '../assets/app-logo.png'
 
@@ -12,9 +12,21 @@ function toFileUrl(path?: string): string | null {
 export default function Sidebar(): JSX.Element {
   const [settings, setSettings] = useState<Record<string, string>>({})
   const [logoFailed, setLogoFailed] = useState(false)
+  const { pathname } = useLocation()
+  const nav = useRef<HTMLElement>(null)
+
+  useEffect(() => { nav.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' }) }, [pathname])
 
   useEffect(() => {
-    window.api.settings.all().then(setSettings).catch(console.error)
+    let gone = false, timer: ReturnType<typeof setTimeout> | undefined
+    // Máy khách có thể mở trước Máy chủ: chưa đọc được tên và logo thì thử lại sau.
+    const load = (): void => {
+      clearTimeout(timer)
+      window.api.settings.all().then(setSettings).catch(() => { if (!gone) timer = setTimeout(load, 10000) })
+    }
+    load()
+    window.addEventListener('shop-settings-saved', load)
+    return () => { gone = true; clearTimeout(timer); window.removeEventListener('shop-settings-saved', load) }
   }, [])
 
   const customLogo = toFileUrl(settings.shopLogoPath)
@@ -26,18 +38,15 @@ export default function Sidebar(): JSX.Element {
   }, [customLogo])
 
   return (
-    <aside className="flex w-64 shrink-0 flex-col gap-2 p-4">
-      <div className="glass-card mb-2 flex items-center gap-3 p-4">
+    <aside className="flex min-h-0 w-[288px] shrink-0 flex-col gap-1.5 px-3 py-4">
+      <div className="glass-card flex shrink-0 items-center gap-3 p-3">
         <div className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-xl bg-white shadow-glow">
-          <img src={logoSrc} className="h-full w-full object-contain" onError={() => setLogoFailed(true)} />
+          <img src={logoSrc} alt="" className="h-full w-full object-contain" onError={() => setLogoFailed(true)} />
         </div>
-        <div className="min-w-0 leading-tight" title={shopName}>
-          <p className="truncate font-heading text-xl tracking-wide text-white">{shopName}</p>
-          <p className="text-[11px] uppercase tracking-[0.2em] text-slate-400">Quản lý bán hàng</p>
-        </div>
+        <p title={shopName} className="line-clamp-2 min-w-0 break-words font-heading text-xl leading-6 tracking-wide text-white">{shopName}</p>
       </div>
 
-      <nav className="glass-card flex flex-1 flex-col gap-1 p-3">
+      <nav ref={nav} className="glass-card flex min-h-0 flex-1 flex-col overflow-y-auto px-2 py-1">
         {NAV_ITEMS.map((item) => (
           <NavLink
             key={item.path}
@@ -45,10 +54,10 @@ export default function Sidebar(): JSX.Element {
             end={item.path === '/'}
             className={({ isActive }) =>
               [
-                'group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition',
+                'group relative flex min-h-[44px] shrink-0 items-center gap-2.5 rounded-xl px-2.5 py-2 text-base leading-tight transition',
                 isActive
-                  ? 'bg-gradient-to-r from-brand-500/25 to-transparent text-white'
-                  : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                  ? 'bg-brand-500/30 font-semibold text-white ring-1 ring-brand-400/40'
+                  : 'text-slate-200 hover:bg-white/10 hover:text-white'
               ].join(' ')
             }
           >
@@ -60,7 +69,7 @@ export default function Sidebar(): JSX.Element {
                     isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-40'
                   ].join(' ')}
                 />
-                <item.icon className="h-[18px] w-[18px]" strokeWidth={1.8} />
+                <item.icon aria-hidden="true" className="h-5 w-5 shrink-0" strokeWidth={1.8} />
                 <span className="font-medium">{item.label}</span>
               </>
             )}
@@ -68,7 +77,6 @@ export default function Sidebar(): JSX.Element {
         ))}
       </nav>
 
-      <div className="glass-card p-3 text-center text-[11px] text-slate-500">Phiên bản 2.0.0 · Bản nội bộ</div>
     </aside>
   )
 }

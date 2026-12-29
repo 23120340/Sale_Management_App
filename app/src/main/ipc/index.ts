@@ -14,6 +14,8 @@ import { registerLens } from './lens'
 import { registerSystemDb } from './system'
 import { registerActivity } from './activity'
 import { registerDataAudit } from './dataAudit'
+import { registerStockChecks } from './stockChecks'
+import { registerScan } from './scan'
 
 export function registerIpc(): void {
   registerSuppliers()
@@ -32,8 +34,12 @@ export function registerIpc(): void {
   registerSystemDb()
   registerActivity()
   registerDataAudit()
+  registerStockChecks()
+  registerScan()
 }
 
 // Export riêng để main/index.ts gọi ở MỌI mode (kể cả client)
 export { registerImportLocal } from './import'
 export { registerSystemLocal } from './system'
+export { registerScanLocal } from './scan'
+export { registerCameraLocal } from './camera'

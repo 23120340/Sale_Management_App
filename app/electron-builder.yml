@@ -15,6 +15,13 @@ asarUnpack:
   - "**/*.node"
   - "**/node_modules/better-sqlite3/**"
 
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+
 win:
   icon: icon.ico
   target:
@@ -24,8 +31,19 @@ win:
   artifactName: ${productName}-Setup-${version}.${ext}
 
 extraResources:
+  - from: build/THIRD-PARTY-NOTICES.txt
+    to: THIRD-PARTY-NOTICES.txt
   - from: build/icon.ico
     to: icon.ico
+  # Camera quầy (iPhone qua RTSP). Tải bằng: npm run fetch:go2rtc
+  - from: vendor/go2rtc/go2rtc.exe
+    to: go2rtc/go2rtc.exe
+  - from: vendor/go2rtc/LICENSE
+    to: go2rtc/LICENSE
+  - from: src/renderer/src/assets/fonts/OFL.txt
+    to: licenses/Montserrat-OFL.txt
+  - from: src/renderer/src/assets/fonts/VinaSans-OFL.txt
+    to: licenses/VinaSans-OFL.txt
 
 nsis:
   oneClick: false

@@ -53,10 +53,24 @@
       linear-gradient(180deg, #070a16 0%, #0b1020 100%);
     background-attachment: fixed;
   }
+  /* Cỡ chữ gốc lớn hơn mặc định để người lớn tuổi đọc thoải mái. */
+  html {
+    font-size: 17px;
+  }
+  /* Biểu tượng lịch, hộp chọn và danh sách gợi ý của trình duyệt theo nền tối. */
+  @media screen {
+    html {
+      color-scheme: dark;
+    }
+    select option {
+      background-color: #0b1020;
+      color: #f1f5f9;
+    }
+  }
   h1,
   h2,
   h3 {
-    @apply font-heading tracking-wide;
+    @apply font-heading font-normal tracking-wide;
   }
   ::-webkit-scrollbar {
     width: 10px;
@@ -85,16 +99,24 @@
     @apply rounded-2xl border border-white/10 bg-white/[0.06] shadow-glass backdrop-blur-xl;
   }
   .input {
-    @apply w-full rounded-xl border border-white/10 bg-ink-900/60 px-3.5 py-2.5 text-sm text-slate-100
-      placeholder:text-slate-500 outline-none transition
+    @apply min-h-[44px] w-full rounded-xl border border-white/20 bg-ink-900/70 px-3.5 py-2.5 text-base text-white
+      placeholder:text-slate-400 outline-none transition
       focus:border-brand-400/60 focus:ring-2 focus:ring-brand-500/30;
   }
   .label {
-    @apply mb-1.5 block text-xs font-medium uppercase tracking-wide text-slate-400;
+    @apply mb-1.5 block text-sm font-semibold text-slate-200;
   }
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-base font-semibold
       transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  /* Nút thao tác cuối dòng bảng: có chữ, đủ to để bấm. */
+  .btn-row {
+    @apply inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 text-sm font-semibold text-slate-100
+      transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 disabled:opacity-50;
+  }
+  .btn-row-danger {
+    @apply btn-row border-rose-400/30 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20;
   }
   .btn-primary {
     @apply btn bg-gradient-to-r from-brand-500 to-brand-600 text-white shadow-glow hover:from-brand-400 hover:to-brand-500;
@@ -106,22 +128,62 @@
     @apply btn border border-rose-400/30 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20;
   }
   .chip {
-    @apply inline-flex items-center rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-xs text-slate-300;
+    @apply inline-flex items-center rounded-full border border-white/15 bg-white/5 px-3 py-1 text-sm text-slate-200;
   }
 }
 
+html[data-large-text="true"] { font-size: 20px; }
+/* Bảng: chữ cỡ thường, có vạch phân dòng rõ. */
+table { font-size: 1rem; }
+
+/* Bảng rộng hơn cửa sổ: cột nút dính bên phải, phần chữ trượt bên dưới nên không phải kéo ngang để tìm nút. */
+.table-scroll { container-type: scroll-state; }
+.table-scroll .table-actions { position: sticky; right: 0; }
+@container scroll-state(scrollable: right) {
+  .table-scroll .table-actions { background: #11182b; box-shadow: -14px 0 14px -10px rgb(0 0 0 / 0.6); }
+}
+html[data-spacious="true"] td, html[data-spacious="true"] th { padding-top: 1.1rem; padding-bottom: 1.1rem; }
+html[data-large-text="true"] .input { min-height: 2.75rem; }
+html[data-large-text="true"] [data-card-heading] { align-items: flex-start; }
+/* Tên trang vốn đã to; ở màn hình nhỏ giữ cỡ thường để thanh trên không xuống hai dòng. */
+@media (max-width: 1400px) {
+  html[data-large-text="true"] header h1 { font-size: 1.9rem; }
+}
+
+.input:focus { outline: 2px solid #7cc0ff; outline-offset: 2px; }
+
+/* In hóa đơn: bỏ mọi thứ xung quanh và gỡ khung hộp thoại, để đơn dài tự sang trang thay vì bị khung cắt mất. */
+.receipt-narrow { display: none; }
 @media print {
-  body * {
-    visibility: hidden !important;
+  @page { margin: 10mm; }
+  body *:not(#receipt, #receipt *, :has(#receipt)) { display: none !important; }
+  :has(#receipt) {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    overflow: visible !important;
+    background: none !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    animation: none !important;
   }
-  #receipt,
-  #receipt * {
-    visibility: visible !important;
-  }
-  #receipt {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
-  }
+  /* Cỡ chữ trên giấy không theo nút "Chữ lớn" của màn hình. */
+  html { font-size: 16px !important; }
+  #receipt { padding: 0; border-radius: 0; }
+  /* Máy in nhiệt chỉ có màu đen: chữ xám in ra thành chấm mờ. */
+  #receipt * { color: #000 !important; border-color: #777 !important; }
+  #receipt tr, #receipt [data-together] { break-inside: avoid; }
+}
+/* Giấy cuộn 58–80 mm: dồn số lượng và đơn giá xuống dưới tên hàng. */
+@media print and (max-width: 100mm) {
+  @page { margin: 3mm; }
+  html { font-size: 12px !important; }
+  #receipt .receipt-wide { display: none; }
+  #receipt .receipt-narrow { display: block; }
 }

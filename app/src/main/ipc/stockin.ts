@@ -1,6 +1,8 @@
 import { ipcMain } from 'electron'
 import { rawDb } from '../db'
 import { logActivity } from '../lib/activityLog'
+import { documentRequest, finishDocumentRequest } from '../lib/documentRequests'
+import { activeVariant, dateValue, finiteNumber, integerValue, itemArray, recordInput, referenceId, textValue } from '../lib/mutationValidation'
 
 export function registerStockIn(): void {
   ipcMain.handle('stockin:list', () =>
@@ -51,14 +53,28 @@ export function registerStockIn(): void {
 
   ipcMain.handle('stockin:create', (_e, d) => {
     const db = rawDb()
-    const run = db.transaction((p) => {
-      const items: { variantId: number; quantity: number; costPrice: number }[] = p.items ?? []
-      let total = 0
-      for (const it of items) total += (Number(it.quantity) || 0) * (Number(it.costPrice) || 0)
+    const run = db.transaction((data) => {
+      const p = recordInput(data)
+      const request=documentRequest(db,'stock-in',p)
+      if(request?.previous)return request.previous
+      const supplierId = referenceId(db, 'suppliers', p.supplierId, 'nhà cung cấp')
+      const items = itemArray(p.items).map((it) => {
+        const variant = activeVariant(db, it.variantId)
+        if (variant.groupName === 'Tròng') throw new Error('Nhập tròng cần chọn đủ số độ qua bảng nhập tròng')
+        if (supplierId && variant.supplierId && supplierId !== variant.supplierId) {
+          throw new Error(`Nhà cung cấp trên phiếu không khớp sản phẩm ${variant.productName}`)
+        }
+        if (it.productId != null && integerValue(it.productId, 'Mã sản phẩm', 1) !== variant.productId) {
+          throw new Error('Biến thể không thuộc sản phẩm đã chọn')
+        }
+        return { variantId: variant.id, quantity: integerValue(it.quantity, 'Số lượng nhập', 1),
+          costPrice: finiteNumber(it.costPrice, 'Giá nhập') }
+      })
+      const total = finiteNumber(items.reduce((sum, it) => sum + it.quantity * it.costPrice, 0), 'Tổng tiền phiếu nhập')
 
       const r = db
         .prepare('INSERT INTO stock_in (date, supplier_id, note, total) VALUES (@date, @supplierId, @note, @total)')
-        .run({ date: p.date ?? null, supplierId: p.supplierId ?? null, note: p.note ?? null, total })
+        .run({ date: dateValue(p.date), supplierId, note: textValue(p.note, 'Ghi chú'), total })
       const stockInId = Number(r.lastInsertRowid)
 
       const insItem = db.prepare(
@@ -79,13 +95,15 @@ export function registerStockIn(): void {
       const code = 'PN' + String(stockInId).padStart(5, '0')
 
       for (const it of items) {
-        const qty = Number(it.quantity) || 0
-        const cost = Number(it.costPrice) || 0
+        const qty = it.quantity
+        const cost = it.costPrice
         const info = lineInfo.get(it.variantId) as
           | { productId: number; productName: string; sku: string | null; oldCost: number; oldQty: number }
           | undefined
         insItem.run(stockInId, it.variantId, qty, cost, qty * cost)
-        updInv.run(qty, it.variantId)
+        const oldQty = integerValue(info?.oldQty, 'Tồn hiện tại', -Number.MAX_SAFE_INTEGER)
+        integerValue(oldQty + qty, 'Tồn sau nhập', -Number.MAX_SAFE_INTEGER)
+        if (updInv.run(qty, it.variantId).changes !== 1) throw new Error('Sản phẩm thiếu dòng tồn kho')
         if (cost > 0) updCost.run(cost, it.variantId)
         if (info) {
           logActivity(db, {
@@ -113,10 +131,10 @@ export function registerStockIn(): void {
         }
       }
 
-      if (p.supplierId) {
+      if (supplierId) {
         db.prepare(
           'INSERT INTO supplier_debts (stock_in_id, supplier_id, payable, paid, remaining) VALUES (?, ?, ?, ?, ?)'
-        ).run(stockInId, p.supplierId, total, 0, total)
+        ).run(stockInId, supplierId, total, 0, total)
       }
 
       logActivity(db, {
@@ -127,7 +145,9 @@ export function registerStockIn(): void {
         note: `Tạo phiếu nhập ${code}: ${items.length} dòng, tổng SL ${items.reduce((s, it) => s + (Number(it.quantity) || 0), 0)}, tổng tiền ${total}`
       })
 
-      return { id: stockInId, total }
+      const result={ id: stockInId, total }
+      finishDocumentRequest(db,'stock-in',request,result)
+      return result
     })
     return run(d)
   })

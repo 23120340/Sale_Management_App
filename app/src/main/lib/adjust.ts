@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3'
+import { finiteNumber, integerValue, referenceId, textValue } from './mutationValidation'
 
 /**
  * Ghi 1 phiếu "điều chỉnh tồn" vào Xuất kho (source='dieu-chinh').
@@ -20,28 +21,31 @@ export function logStockOutAdjustment(
     eye?: string | null
   }
 ): void {
-  if (!opts.quantity || opts.quantity <= 0) return
+  const quantity = integerValue(opts.quantity, 'Số lượng điều chỉnh', 1)
+  const variantId = referenceId(db, 'variants', opts.variantId, 'biến thể sản phẩm', false)!
+  const supplierId = referenceId(db, 'suppliers', opts.supplierId, 'nhà cung cấp')
+  const note = textValue(opts.note, 'Lý do điều chỉnh', true)!
 
   // Tra giá bán hiện tại của sản phẩm ứng với variantId (nếu có)
   let unitPrice = 0
-  if (opts.variantId) {
+  if (variantId) {
     const row = db
       .prepare(
         `SELECT p.sale_price AS salePrice
          FROM variants v JOIN products p ON p.id = v.product_id
          WHERE v.id = ?`
       )
-      .get(opts.variantId) as { salePrice: number } | undefined
-    unitPrice = row?.salePrice ?? 0
+      .get(variantId) as { salePrice: number } | undefined
+    unitPrice = finiteNumber(row?.salePrice, 'Giá bán điều chỉnh')
   }
-  const amount = opts.quantity * unitPrice
+  const amount = finiteNumber(quantity * unitPrice, 'Giá trị điều chỉnh')
 
   const r = db
     .prepare(
       `INSERT INTO invoices (code, date, supplier_id, total, discount, final_total, paid, payment_method, status, delivered, source, note)
        VALUES (NULL, date('now','localtime'), @sid, @amount, 0, @amount, 0, '', 'completed', 1, 'dieu-chinh', @note)`
     )
-    .run({ sid: opts.supplierId ?? null, note: opts.note, amount })
+    .run({ sid: supplierId, note, amount })
   const invId = Number(r.lastInsertRowid)
   db.prepare('UPDATE invoices SET code = ? WHERE id = ?').run('DC' + String(invId).padStart(6, '0'), invId)
   db.prepare(
@@ -49,9 +53,9 @@ export function logStockOutAdjustment(
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     invId,
-    opts.variantId,
+    variantId,
     opts.lineType,
-    opts.quantity,
+    quantity,
     unitPrice,
     amount,
     opts.sph ?? null,

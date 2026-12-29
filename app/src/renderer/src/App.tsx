@@ -13,13 +13,14 @@ import Reports from './pages/Reports'
 import Settings from './pages/Settings'
 import ActivityLog from './pages/ActivityLog'
 import DataAudit from './pages/DataAudit'
+import StockChecks from './pages/StockChecks'
 
 export default function App(): JSX.Element {
   const [configured, setConfigured] = useState<boolean | null>(null)
 
   useEffect(() => {
     const refresh = (): void => {
-      window.api.network.getConfig().then((cfg) => setConfigured(!!cfg.mode && (cfg.mode !== 'client' || !!cfg.serverHost?.trim())))
+      window.api.network.getConfig().then((cfg) => setConfigured(!!cfg.mode && (cfg.mode === 'standalone' || cfg.paired) && (cfg.mode !== 'client' || !!cfg.serverHost?.trim()))).catch(() => setConfigured(false))
     }
     refresh()
     const unsubscribe = window.api.network.onChanged(refresh)
@@ -37,6 +38,7 @@ export default function App(): JSX.Element {
         <Route path="/exports" element={<Exports />} />
         <Route path="/products" element={<Products />} />
         <Route path="/stock-in" element={<StockIn />} />
+        <Route path="/stock-checks" element={<StockChecks />} />
         <Route path="/customers" element={<Customers />} />
         <Route path="/suppliers" element={<Suppliers />} />
         <Route path="/reports" element={<Reports />} />

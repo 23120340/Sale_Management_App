@@ -1,0 +1,55 @@
+@font-face{font-family:Montserrat;font-style:normal;font-weight:400;font-display:swap;src:url('/fonts/montserrat-400.ttf') format('truetype')}
+@font-face{font-family:Montserrat;font-style:normal;font-weight:500;font-display:swap;src:url('/fonts/montserrat-500.ttf') format('truetype')}
+@font-face{font-family:Montserrat;font-style:normal;font-weight:600;font-display:swap;src:url('/fonts/montserrat-600.ttf') format('truetype')}
+@font-face{font-family:Montserrat;font-style:normal;font-weight:700;font-display:swap;src:url('/fonts/montserrat-700.ttf') format('truetype')}
+:root{color-scheme:dark;--ink-950:#070a16;--ink-900:#0b1020;--ink-800:#121a30;--brand-300:#7cc0ff;--brand-500:#1f86ff;--brand-600:#0a67e6;--accent:#5eead4}
+html,body{font-family:Montserrat,system-ui,sans-serif;color:#f1f5f9;background:var(--ink-950);-webkit-font-smoothing:antialiased}
+body{background-image:radial-gradient(60rem 60rem at 110% -10%,#1f86ff2e,transparent 55%),radial-gradient(48rem 48rem at -10% 110%,#2dd4bf24,transparent 55%),linear-gradient(180deg,var(--ink-950),var(--ink-900));background-attachment:fixed}
+button,input,select,label{font-family:inherit}
+button{font-weight:600;border-radius:12px;color:#e2e8f0;border:1px solid #ffffff26;background:#ffffff0d}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--brand-300);outline-offset:3px}
+button:disabled{opacity:.5}
+h1,h2,h3{font-family:inherit;font-weight:700;letter-spacing:.01em}
+/* The camera keeps a large viewfinder and familiar shutter, with the desktop app's colors. */
+#stage,#frame,#preview{background:var(--ink-900)}
+.top{background:linear-gradient(#070a16ee,#070a16a6,transparent);gap:10px}
+#status{background:#ffffff0d;border:1px solid #ffffff1a;border-radius:12px;font-weight:600;line-height:1.35}
+#status.ok{color:#a7f3d0}#status.bad{color:#fecaca}
+.pill,#zoom button,#retake{font-family:inherit;font-weight:600;border:1px solid #ffffff33;background:#121a30e8;color:#e2e8f0}
+.pill{border-radius:12px}.pill.on{background:#1f86ff40;border-color:var(--brand-300);color:#d9ecff}
+.bottom{background:linear-gradient(transparent,#070a16e6 35%)}
+#zoom button.on{background:#1f86ff40;color:#d9ecff;border-color:var(--brand-300)}
+#shutter{background:linear-gradient(90deg,var(--brand-500),var(--brand-600));border-color:var(--brand-300);box-shadow:inset 0 0 0 4px var(--ink-900),0 0 24px #1f86ff40}
+#start,#send{font-family:inherit;font-weight:700;background:linear-gradient(90deg,var(--brand-500),var(--brand-600));color:#fff;box-shadow:0 0 24px #1f86ff40;border:1px solid #7cc0ff60;border-radius:16px}
+#start{font-size:28px;padding:22px 34px}
+#again{background:#ffffff0d;border:1px solid #ffffff26;color:#e2e8f0}
+#side,#captureLabel,#review h1,#shots figcaption{font-weight:600}
+#review{background:linear-gradient(180deg,var(--ink-950),var(--ink-900))}
+#shots figure{border:1px solid #ffffff1a;border-radius:16px;background:#ffffff0f;padding:8px}
+#shots img{background:var(--ink-900)}
+#shots figcaption{font-size:17px;color:#cbd5e1;padding:8px 0 0}
+.actions button{font-family:inherit;font-size:21px;font-weight:600;border-radius:12px;min-height:64px}
+#result{background:#121a30f2;border:1px solid #7cc0ff66;border-radius:16px;box-shadow:0 8px 32px #080f2873;font-size:17px;padding:12px 16px}
+#resultBody>div{padding:5px 0;border-bottom:1px solid #ffffff0d;line-height:1.5}
+#resultBody b{color:#d9ecff;font-weight:600}
+#toast{font-family:inherit;font-size:22px;font-weight:600;line-height:1.5;background:#0a52b4f2;border:1px solid #7cc0ff66;border-radius:16px;width:max-content;max-width:88vw;padding:14px 20px}
+#toast.bad{background:#7f1d1df2;border-color:#f8717180}
+#photoViewer{background:var(--ink-950)}
+#device{font-family:inherit;background:var(--ink-800);border:1px solid #ffffff33;border-radius:12px}
+/* The file-upload compatibility page uses the same typography and controls. */
+body.upload-page{font-size:18px;line-height:1.5}
+.upload-page h1{font-size:25px}.upload-page button,.upload-page label{background:#ffffff0f;border:1px solid #ffffff26;border-radius:12px}
+.upload-page #connection{padding:14px;border:1px solid #7cc0ff40;border-radius:16px;background:#121a30b3}
+.upload-page #retry{background:linear-gradient(90deg,var(--brand-500),var(--brand-600));color:#fff}
+.upload-page li{border-bottom:1px solid #ffffff1a}
+/* Scan automatically; a manual shutter is available as a fallback. */
+#shutter{width:auto;height:auto;min-height:48px;border:1px solid #ffffff33;border-radius:12px;padding:10px 18px;background:#ffffff0d;box-shadow:none;font:600 17px Montserrat,system-ui,sans-serif;color:#e2e8f0}
+#manualCapture{width:76px;height:76px;border-radius:50%;border:5px solid var(--brand-300);background:linear-gradient(90deg,var(--brand-500),var(--brand-600));box-shadow:inset 0 0 0 4px var(--ink-900);padding:0}
+#manualCapture:active{transform:scale(.95)}
+#zoom{margin-bottom:6px}
+#captureLabel{font-size:13px;color:#cbd5e1;max-width:none}
+#scanHint{margin:10px 0 6px;text-align:center;font-size:17px;font-weight:600;line-height:1.4;color:#d9ecff}
+#scanNext{display:block;margin:10px auto 0;background:linear-gradient(90deg,var(--brand-500),var(--brand-600));font-size:17px}
+#retake{display:none!important}
+#stage{bottom:calc(env(safe-area-inset-bottom) + 260px)}
+@media(orientation:landscape) and (max-height:600px){#stage{inset:0 210px 0 0}.bottom{width:210px}#scanHint{font-size:13px}#shutter{font-size:14px;min-height:40px;padding:6px 12px}#scanNext{font-size:14px}#thumbBox{display:flex;min-height:0}#thumb{display:none}#captureLabel{display:block;font-size:12px}#manualCapture{width:62px;height:62px}.row{gap:4px}}
